@@ -5,12 +5,25 @@ from __future__ import annotations
 import argparse
 import os
 import shlex
-import shutil
 import sys
+import tempfile
+import zipfile
 from datetime import date
 from pathlib import Path
 from typing import Optional, Tuple
 from urllib.parse import urlparse
+
+
+def _safe_extract_zip(zip_path: Path, dest_dir: Path) -> None:
+    """Safely extract a zip archive into dest_dir, preventing Zip Slip path traversal."""
+    dest_resolved = dest_dir.resolve()
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        for member in zf.infolist():
+            target_path = (dest_resolved / member.filename).resolve()
+            if not str(target_path).startswith(str(dest_resolved) + os.sep) and target_path != dest_resolved:
+                raise ValueError(f"Unsafe path in zip archive: {member.filename!r}")
+        zf.extractall(dest_resolved)
+
 
 # CDE images may lack boto3; fall back to a bundled zip attached as a job resource.
 try:
@@ -29,10 +42,8 @@ except ModuleNotFoundError:
             "boto3 is unavailable; attach callcenter_python_deps.zip "
             "to the CDE job as a file resource"
         )
-    dependency_directory = Path("/tmp/callcenter_python_deps")
-    if dependency_directory.exists():
-        shutil.rmtree(dependency_directory)
-    shutil.unpack_archive(str(dependency_archive), str(dependency_directory), "zip")
+    dependency_directory = Path(tempfile.mkdtemp(prefix="callcenter_python_deps_"))
+    _safe_extract_zip(dependency_archive, dependency_directory)
     sys.path.insert(0, str(dependency_directory))
     import boto3
 
