@@ -8,7 +8,15 @@
         "s3:GetBucketLocation",
         "s3:ListBucket"
       ],
-      "Resource": "arn:aws:s3:::BUCKET_NAME"
+      "Resource": "arn:aws:s3:::BUCKET_NAME",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "OBJECT_PREFIX",
+            "OBJECT_PREFIX/*"
+          ]
+        }
+      }
     },
     {
       "Sid": "ReadWriteSummaryObjects",
@@ -18,7 +26,7 @@
         "s3:PutObject",
         "s3:DeleteObject"
       ],
-      "Resource": "arn:aws:s3:::BUCKET_NAME/*"
+      "Resource": "arn:aws:s3:::BUCKET_NAME/OBJECT_PREFIX/*"
     },
     {
       "Sid": "ManageCallcenterGlueTable",
@@ -35,9 +43,9 @@
         "glue:UpdatePartition"
       ],
       "Resource": [
-        "arn:aws:glue:AWS_REGION:*:catalog",
-        "arn:aws:glue:AWS_REGION:*:database/GLUE_DATABASE",
-        "arn:aws:glue:AWS_REGION:*:table/GLUE_DATABASE/*"
+        "arn:aws:glue:AWS_REGION:AWS_ACCOUNT_ID:catalog",
+        "arn:aws:glue:AWS_REGION:AWS_ACCOUNT_ID:database/GLUE_DATABASE",
+        "arn:aws:glue:AWS_REGION:AWS_ACCOUNT_ID:table/GLUE_DATABASE/*"
       ]
     }
   ]
