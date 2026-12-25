@@ -439,9 +439,9 @@ WITH (
 
 CREATE SCHEMA IF NOT EXISTS glue.footfalldb;
 
-DROP TABLE IF EXISTS glue.footfalldb.footfallsummaryy;
+DROP TABLE IF EXISTS glue.footfalldb.footfallsummary;
 
-CREATE TABLE glue.footfalldb.footfallsummaryy (
+CREATE TABLE glue.footfalldb.footfallsummary (
   SummaryID INTEGER,
   BranchID INTEGER,
   Record_Date VARCHAR,
