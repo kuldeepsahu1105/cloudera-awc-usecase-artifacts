@@ -6,19 +6,31 @@ import shlex
 import shutil
 import sys
 import tempfile
+import zipfile
+from datetime import date
 from pathlib import Path
 from urllib.parse import urlparse
 
-# Extract bundled boto3 zip if attached as a CDE job resource.
+
+def _safe_extract_zip(zip_path: Path, dest_dir: Path) -> None:
+    """Safely extract a zip archive into dest_dir, preventing Zip Slip path traversal."""
+    dest_resolved = dest_dir.resolve()
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        for member in zf.infolist():
+            target_path = (dest_resolved / member.filename).resolve()
+            if not str(target_path).startswith(str(dest_resolved) + os.sep) and target_path != dest_resolved:
+                raise ValueError(f"Unsafe path in zip archive: {member.filename!r}")
+        zf.extractall(dest_resolved)
+
+
+# Extract bundled boto3 zip into a unique temp directory if attached as a CDE job resource.
 for zip_path in (
     Path(__file__).with_name("callcenter_python_deps.zip"),
     Path("/app/mount/callcenter_python_deps.zip"),
 ):
     if zip_path.is_file():
-        extract_dir = Path("/tmp/callcenter_python_deps")
-        if extract_dir.exists():
-            shutil.rmtree(extract_dir)
-        shutil.unpack_archive(str(zip_path), str(extract_dir), "zip")
+        extract_dir = Path(tempfile.mkdtemp(prefix="callcenter_python_deps_"))
+        _safe_extract_zip(zip_path, extract_dir)
         sys.path[:] = [p for p in sys.path if not p.endswith("callcenter_python_deps.zip")]
         sys.path.insert(0, str(extract_dir))
         break
@@ -30,12 +42,22 @@ from pyspark.sql import functions as F
 
 # Environment-specific defaults. Job arguments override the region and bucket.
 # Update AWS_REGION, CREDENTIALS_BUCKET, and compute_id with sed before uploading the job.
-AWS_REGION = "us-east-2"
-CREDENTIALS_BUCKET = "coedemoga-ccf-artifacts"
-compute_id = "coedemoga-cde-cde-compute"
+AWS_REGION = os.environ.get("AWS_REGION", "us-east-2")
+CREDENTIALS_BUCKET = os.environ.get("CREDENTIALS_BUCKET", "coedemoga-ccf-artifacts")
+compute_id = os.environ.get("CDE_COMPUTE_ID", "coedemoga-cde-cde-compute")
 GLUE_DATABASE = "callcenter_data_s3"
 SOURCE_TABLE = "callcenter_interaction"
 SUMMARY_TABLE = "callcenter_interaction_summary"
+
+
+def validate_date(value: str) -> str:
+    candidate = value.strip()
+    if not candidate:
+        raise ValueError("Pass interaction date (YYYY-MM-DD) as first argument.")
+    try:
+        return date.fromisoformat(candidate).isoformat()
+    except ValueError as exc:
+        raise ValueError(f"Invalid interaction_date {candidate!r}; expected YYYY-MM-DD") from exc
 
 
 def parse_args():
@@ -87,7 +109,8 @@ def download_s3_prefix(s3, s3_uri: str, local_dir: Path, target_date: str) -> in
     keys_to_download = date_keys if date_keys else all_keys
 
     for idx, key in enumerate(keys_to_download):
-        dest = local_dir / f"{idx:05d}_{Path(key).name}.parquet"
+        safe_name = Path(key).name or f"part_{idx:05d}"
+        dest = local_dir / f"{idx:05d}_{safe_name}.parquet"
         s3.download_file(bucket, key, str(dest))
 
     return len(keys_to_download)
@@ -130,8 +153,10 @@ def upload_directory_to_s3(s3, local_dir: Path, s3_uri: str) -> int:
     for page in paginator.paginate(Bucket=bucket, Prefix=f"{prefix}/"):
         for obj in page.get("Contents", []):
             to_delete.append({"Key": obj["Key"]})
-    if to_delete:
-        s3.delete_objects(Bucket=bucket, Delete={"Objects": to_delete})
+
+    # S3 delete_objects accepts a maximum of 1,000 keys per request.
+    for i in range(0, len(to_delete), 1000):
+        s3.delete_objects(Bucket=bucket, Delete={"Objects": to_delete[i : i + 1000]})
 
     uploaded = 0
     for file_path in local_dir.rglob("*"):
@@ -186,6 +211,7 @@ def main():
     args = parse_args()
     if not args.interaction_date:
         raise ValueError("Pass interaction date (YYYY-MM-DD) as first argument.")
+    interaction_date = validate_date(args.interaction_date)
 
     print(f"CDE compute id: {compute_id}")
 
@@ -201,7 +227,7 @@ def main():
     tbl = glue.get_table(DatabaseName=args.glue_database, Name=args.source_table)
     source_s3 = tbl["Table"]["StorageDescriptor"]["Location"].rstrip("/")
     summary_s3 = f"{source_s3.rsplit('/', 1)[0]}/{args.summary_table}"
-    partition_s3 = f"{summary_s3}/interactiondate={args.interaction_date}"
+    partition_s3 = f"{summary_s3}/interactiondate={interaction_date}"
 
     work_dir = Path(tempfile.mkdtemp(prefix="callcenter_summary_"))
     try:
@@ -210,7 +236,7 @@ def main():
         input_dir.mkdir(parents=True, exist_ok=True)
 
         # 2. Download source Parquet files from S3 via boto3
-        file_count = download_s3_prefix(s3, source_s3, input_dir, args.interaction_date)
+        file_count = download_s3_prefix(s3, source_s3, input_dir, interaction_date)
         print(f"Downloaded {file_count} file(s) from {source_s3}")
         if file_count == 0:
             print(f"No files found in {source_s3}; skipping.")
@@ -220,10 +246,10 @@ def main():
         source_df = spark.read.parquet(input_dir.as_uri())
         print(f"Source Parquet columns: {source_df.columns}")
         date_col = find_date_column(source_df.columns, args.date_column)
-        print(f"Filtering on column '{date_col}' == '{args.interaction_date}'")
+        print(f"Filtering on column '{date_col}' == '{interaction_date}'")
 
         filtered_df = source_df.where(
-            F.to_date(F.col(date_col)) == F.lit(args.interaction_date).cast("date")
+            F.to_date(F.col(date_col)) == F.lit(interaction_date).cast("date")
         )
 
         summary_df = filtered_df.agg(
@@ -235,7 +261,7 @@ def main():
         )
 
         if summary_df.first()["call_count"] == 0:
-            print(f"No records found for {args.interaction_date} in column '{date_col}'; skipping write.")
+            print(f"No records found for {interaction_date} in column '{date_col}'; skipping write.")
             return
 
         # 4. Write summary Parquet locally, upload to S3 via boto3, and register in Glue
@@ -244,9 +270,9 @@ def main():
         print(f"Uploaded {uploaded} Parquet file(s) to {partition_s3}")
 
         upsert_glue_table_and_partition(
-            glue, args.glue_database, args.summary_table, summary_s3, partition_s3, args.interaction_date
+            glue, args.glue_database, args.summary_table, summary_s3, partition_s3, interaction_date
         )
-        print(f"Summary registered in Glue ({args.glue_database}.{args.summary_table}) for {args.interaction_date}:")
+        print(f"Summary registered in Glue ({args.glue_database}.{args.summary_table}) for {interaction_date}:")
         summary_df.show(truncate=False)
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
