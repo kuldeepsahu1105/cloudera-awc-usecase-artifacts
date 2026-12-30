@@ -75,15 +75,18 @@ The browser never receives AWC credentials or bearer tokens.
 
 AWC access-key exchange, authenticated Trino/Harmony table checks and Kafka
 TLS/OAUTHBEARER authentication have been verified against the configured AWC.
+Two dedicated Kafka topics and scoped Ranger policies were created; one batch of
+24 synthetic events was published and consumed by the live app. CSA's project
+API is connected, but its detection and ingestion jobs are not deployed.
 The dedicated `harmonycatalog.axon_fraud.payment_events` Iceberg table and graph
-views exist; the evidence table is empty, not populated through a bypass.
-**Full live acceptance is blocked:** Kafka topic creation returns
-`TOPIC_AUTHORIZATION_FAILED` (29), and this workload's Agent Studio registry
-and case-agent deployment inventory are empty. AWC's separate AI Gateway and
+views exist; the evidence table was empty before the Kafka test and has not been
+populated through a bypass. **Full live acceptance is blocked:** the streaming
+jobs have not been deployed, and this workload has no deployed case agent.
+The existing model was registered in Agent Studio, but its connection test
+still fails authentication. AWC's separate AI Gateway and
 Inference engine has a running `axon-model-endpoint` that answered a synthetic
 test prompt, and a running `maui-bedrock` gateway; neither is connected to the
-app's Agent Studio case-drafting path. CSA APIs and Kafka/Iceberg connector
-registrations are reachable; the two use-case jobs are not deployed.
+app's Agent Studio case-drafting path.
 See the runbook for administrator actions and both manual and environment-driven
 setup. Sample mode remains a separate working walkthrough, not proof of AWC flow.
 

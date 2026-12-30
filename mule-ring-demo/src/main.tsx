@@ -308,7 +308,9 @@ function App() {
   const connected = services.filter(
     (service) =>
       ["streams", "streaming", "harmony", "lakehouse"].includes(service.id) &&
-      ["verified", "connected"].includes(service.state),
+      (service.id === "streaming"
+        ? service.state === "verified"
+        : ["verified", "connected"].includes(service.state)),
   ).length;
   const trinoVerified =
     !sample &&
@@ -584,7 +586,7 @@ function App() {
               <span>
                 {sample
                   ? "Payments, screening, metadata and case drafting use labeled local examples. Sample approvals and records are stored separately from live data."
-                  : `${connected}/4 data services connected or verified. Agent invocation is verified only by a saved draft. PuppyGraph provider is shown with each graph result.`}
+                  : `${connected}/4 data services ready, including a running detection job. Agent invocation is verified only by a saved draft. PuppyGraph provider is shown with each graph result.`}
               </span>
             </div>
             <button onClick={() => setTab("connections")}>
@@ -1216,7 +1218,7 @@ function App() {
           <footer className="page-footer">
             <span>Project Axon · Use case 02</span>
             <span className="creator-credit">
-              Created by Partner SE Team
+              Created by Partner SE Team{" · "}
               <small>Kuldeep Sahu and CoE Team</small>
             </span>
             <span>Synthetic banking data · Human-in-the-loop review</span>

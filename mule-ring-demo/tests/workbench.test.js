@@ -652,6 +652,42 @@ test("Kafka OAuth uses the shared renewable AWC token provider without SCRAM cre
   assert.equal(exchanges, 1);
 });
 
+test("CSA API connectivity is distinct from detection-job readiness", async () => {
+  const env = {
+    AWC_AUTH_MODE: "jwt",
+    AWC_JWT: "test-token",
+    STREAMING_API_URL: "https://csa.example",
+  };
+  const check = async (overrides = {}, request) => {
+    const config = configFromEnv({ ...env, ...overrides });
+    const services = createServices(config, {}, { request });
+    return (await services.health()).find((service) => service.id === "streaming");
+  };
+  const apiOnly = await check({}, async (url, options) => {
+    assert.equal(url, "https://csa.example/api/v2/projects");
+    assert.equal(options.token, "test-token");
+    return [{ id: "project" }];
+  });
+  assert.equal(apiOnly.state, "connected");
+  assert.match(apiOnly.detail, /job is not configured or verified/);
+
+  const running = await check(
+    { STREAMING_STATUS_URL: "https://jobs.example/jobs/123" },
+    async (url) => url.includes("/api/v2/projects") ? [] : { state: "RUNNING" },
+  );
+  assert.equal(running.state, "verified");
+  assert.match(running.detail, /job is RUNNING/);
+  const stopped = await check(
+    { STREAMING_STATUS_URL: "https://jobs.example/jobs/123" },
+    async (url) => url.includes("/api/v2/projects") ? [] : { state: "FAILED" },
+  );
+  assert.equal(stopped.state, "blocked");
+  assert.match(stopped.detail, /API connected.*not RUNNING/);
+  const invalid = await check({}, async () => ({}));
+  assert.equal(invalid.state, "blocked");
+  assert.match(invalid.detail, /response is invalid/);
+});
+
 test("Trino collects paginated rows, surfaces errors, and refuses token-bearing cross-origin pagination", async () => {
   const config = {
     url: "https://trino.example",

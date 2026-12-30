@@ -122,6 +122,8 @@ export function configFromEnv(env = process.env) {
       table: identifier(env.TRINO_PAYMENTS_TABLE, "payment_events"),
     },
     streaming: {
+      apiUrl: url(env.STREAMING_API_URL),
+      apiToken: env.STREAMING_API_TOKEN || "",
       url: url(env.STREAMING_STATUS_URL),
       token: env.STREAMING_TOKEN || "",
     },

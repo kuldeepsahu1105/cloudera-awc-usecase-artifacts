@@ -58,18 +58,18 @@ Observations on December 30, 2026 are a snapshot, not continuing availability:
 |---|---|---|
 | AWC identity / console | Real access-key exchange and authenticated deployment discovery succeeded | Keep the key valid and least-privileged; interactive console actions still require browser sign-in |
 | Lakehouse Engine | Actual Trino queries and app health passed; `glue`, `harmonycatalog`, `system` discovered; dedicated Iceberg v2 table and graph views created | Streaming writes and payment evidence are not verified; `payment_events` has zero rows |
-| Streams Messaging | Actual TLS/OAUTHBEARER authentication and metadata succeeded; three brokers discovered | Demo topic creation denied with **TOPIC_AUTHORIZATION_FAILED (29)**; administrator must grant topic/group access |
-| Streaming Analytics | Authenticated project API and Kafka/Iceberg connector registrations verified | Submit the two use-case jobs after Kafka permissions are fixed; validate runtime dependencies, checkpoints and actual output |
+| Streams Messaging | Authenticated three-broker Kafka connection; scoped Ranger policies and both demo topics created; 24 synthetic events published and consumed | Keep permissions scoped; verify the actual Flink jobs can consume and publish |
+| Streaming Analytics | Authenticated project API connected; Kafka/Iceberg connector registrations verified | Submit the two use-case jobs; validate runtime dependencies, checkpoints and actual output |
 | Harmony Catalog | Existing INTERNAL `harmonycatalog` reused; native management/config/loadTable/updateTable and app metadata check passed | End-to-end streaming ingestion; retain planned lineage labels until observed |
-| AI Gateway and Inference | `axon-model-endpoint` and `maui-bedrock` report running; an authenticated synthetic prompt to `axon-model-endpoint` returned a model response and invocation ID | Confirm the intended model is approved for the data, and register it with the intended Agent Studio instance |
-| Agent Studio | The separately deployed Studio's authenticated model registry and agent deployment inventory each returned **zero available entries** | Connect the selected model, deploy the case agent and verify native invocation/response mapping |
+| AI Gateway and Inference | `axon-model-endpoint` and `maui-bedrock` report running; an authenticated synthetic prompt to `axon-model-endpoint` returned a model response and invocation ID | Confirm the intended model is approved for the data |
+| Agent Studio | A user-scoped `axon-mule-caii` model entry was registered; its connection test fails authentication; no case agent is deployed | Configure durable, approved model authentication; deploy the case agent and verify native invocation/response mapping |
 | PuppyGraph | User identifies AWC Marketplace option; not installed here | Marketplace deployment and graph mapping; dummy is selected until then |
 
 Only the dedicated schema/table/views and their metadata were provisioned;
 existing Axon Glue tables and shared engines were not replaced. Successful
 metadata/table checks do not prove every object-store service or streaming path
-is healthy. **Live end-to-end acceptance remains blocked** by Kafka authorization,
-undeployed streaming jobs, and the missing configured case agent and invocation
+is healthy. **Live end-to-end acceptance remains blocked** by undeployed streaming
+jobs and the missing configured case agent and invocation
 adapter. Model availability alone does not establish an Agent Studio integration.
 No direct Trino inserts, local screening or template case text were used to
 disguise those gaps.
@@ -81,7 +81,7 @@ disguise those gaps.
 | Identity / engines | Sign in, inspect Deployed experiences, create workload access key in My Profile | Inject `AWC_*`; run the read-only discovery example below against documented console APIs | Token exchange succeeds; correct engine IDs/endpoints returned |
 | CSM | Open Surveyor; administrator creates the two topics and assigns Ranger/topic/group permissions | `KAFKA_*`; approved Kafka admin CLI with private client properties, section 3 | Authorized producer acknowledgment **and** consumer observation |
 | Harmony / Trino | Reuse an INTERNAL warehouse; run rendered DDL in Lakehouse SQL UI | `HARMONY_*`, `TRINO_*`; native REST discovery/governance example, section 4 | Namespace/table/views and real metadata load; later, streamed rows |
-| CSA | Use Streaming SQL Console to register dependencies and submit two jobs | Render SQL from `.env`; use the deployment's documented job-submission API if automating | Both jobs RUNNING, checkpoints and actual sink/output records |
+| CSA | Use Streaming SQL Console to register dependencies and submit two jobs | `STREAMING_API_URL` checks project API; render SQL from `.env`; use the deployment's documented job-submission API if automating | API connected separately; both jobs RUNNING, checkpoints and actual sink/output records for full acceptance |
 | PuppyGraph | Install Marketplace engine; map vertices/edges in Schema Builder | Explicit `GRAPH_PROVIDER` and native WSS settings, section 6 | Native query ID and evidence-supported cycles; dummy remains labeled otherwise |
 | Agent Studio | Register approved model, create/deploy agent, use generated invocation example | Inject verified adapter URL/token only after native contract is tested | Real narrative, runtime model ID and invocation ID |
 | Web app | Build/start locally or run the Docker image | `.env`, secret manager or orchestrator injection; no startup prompts | HTTP UI/API, isolated modes, timestamped checks and pending human-review case |
@@ -172,6 +172,7 @@ by Git and excluded from the Docker build.
 | `KAFKA_FLINK_SASL_MECHANISM`, `KAFKA_JAAS_CONFIG` | Optional uppercase override; otherwise mirrors Node mechanism. OAuth JAAS/token callback generated from `AWC_*`; complete JAAS required for non-OAuth listeners |
 | `TRINO_URL`, `TRINO_USER`, `TRINO_CATALOG`, `TRINO_SCHEMA`, `TRINO_PAYMENTS_TABLE` | Query endpoint and evidence relation |
 | `HARMONY_URL`, `HARMONY_WAREHOUSE`, `DEMO_DATA_OWNER` | Native Iceberg REST metadata and SQL governance ownership |
+| `STREAMING_API_URL`, `STREAMING_API_TOKEN` | CSA origin for authenticated project API connectivity; optional distinct bearer token |
 | `STREAMING_STATUS_URL`, `STREAMING_TOKEN` | Authenticated status URL for the **detection job**; optional distinct bearer token |
 | `GRAPH_PROVIDER` | Explicit `dummy` or `puppygraph`; never changes automatically on failure |
 | `PUPPYGRAPH_GREMLIN_URL`, `PUPPYGRAPH_USERNAME`, `PUPPYGRAPH_PASSWORD` | Native Gremlin WSS client credentials |
@@ -322,15 +323,97 @@ OAuth login callback, exact token endpoint and client-credential JAAS options.
 Use your platform's secret provider where available. Those are Java-client
 settings, not a reason to pass a token on the command line.
 
-**Observed blocker and manual remedy:** authentication succeeded, but topic
-creation/validation returned `TOPIC_AUTHORIZATION_FAILED`, Kafka error 29. Ask
-the Ranger/Kafka administrator to authorize the workload on the two exact demo
-topics: Create/Describe, Publish/Write payments, Consume/Read payments and alerts,
-and the relevant app/Flink consumer groups. Permission names depend on the
-installed Ranger service definition. The detection job additionally writes
-alerts. Do not grant unrelated topic or cluster-wide administration. Re-run topic
-creation only after the policy is applied, then restart the app and publish a
-test batch. Metadata authentication alone is not write/read authorization.
+**Observed setup:** topic creation initially returned
+`TOPIC_AUTHORIZATION_FAILED` (29). On December 30, 2026, the current authorized
+administrator created two Ranger policies on `kafka-coedemoga-csm` for the
+authenticated workload identity only:
+
+1. `axon-mule-demo-topics`: exact topic resources `axon.payments.v1` and
+   `axon.mule-alerts.v1`, with `create`, `describe`, `publish` and `consume`.
+2. `axon-mule-demo-groups`: exact consumer groups `axon-mule-workbench`,
+   `axon-flink-detection-v1` and `axon-flink-lakehouse-v1`, with `describe`
+   and `consume`.
+
+No wildcard or cluster-wide administrator permission was granted. The two topics
+were created with one partition and three replicas. After policy propagation,
+the app connected and published and consumed 24 explicitly synthetic events.
+These permissions are for the observed identity; use separate, least-privilege
+app and Flink identities in production and authorize each separately.
+
+**Manual method:** sign in to the deployed Authorization UI as a permitted
+administrator, select the CSM Kafka Ranger service, and create the two resource
+policies above for the actual workload identity. Check the names and access types
+against the installed Ranger service definition, create the topics through the
+approved console or Kafka CLI, then restart the app and test. Metadata
+authentication alone is not write/read authorization.
+
+**API method:** the observed Ranger API is
+`https://ui-authz-c001-coedemoga-ca-f48d8a.coedemoga-caw-cluster.coedemoga.clouderapartners.click/service/public/v2/api/policy`.
+Authenticate using the server-side AWC access-key exchange in section 2. First
+`GET` policies to check for existing names; do not overwrite or duplicate them.
+For each new policy, `POST` a JSON object with `service`, `name`, `policyType: 0`,
+`isEnabled: true`, `isAuditEnabled: true`, the exact topic or consumergroup
+`resources` (`values`, `isExcludes: false`, `isRecursive: false`), and
+`policyItems` containing the actual workload `users`, allowed access types and
+`delegateAdmin: false`. Verify the stored policy and wait for broker propagation
+before creating topics. Never put access keys or tokens in policy names,
+resources, logs or commands. Follow local security approval and use the exact
+Ranger endpoint and Kafka service for your environment.
+
+For an authorized single-identity demo, the following creates those exact
+policies; it **changes Ranger authorization** and stops if either name already
+exists. `RANGER_ADMIN_URL` and `RANGER_KAFKA_SERVICE` are nonsecret values
+obtained from the target environment. Run from `mule-ring-demo` with the
+authorized identity's AWC configuration loaded as described in section 2:
+
+```bash
+RANGER_ADMIN_URL=https://your-authorization-host \
+RANGER_KAFKA_SERVICE=your-kafka-service \
+node --env-file=.env --input-type=module <<'JS'
+import { configFromEnv } from './server/config.js';
+import { createTokenProvider } from './server/auth.js';
+import { requestJson } from './server/services.js';
+const c = configFromEnv();
+const ranger = new URL(process.env.RANGER_ADMIN_URL);
+if (ranger.protocol !== 'https:' || ranger.username || ranger.password ||
+    ranger.pathname !== '/' || ranger.search || ranger.hash)
+  throw new Error('RANGER_ADMIN_URL must be an HTTPS origin without credentials.');
+const service = process.env.RANGER_KAFKA_SERVICE;
+if (!service) throw new Error('Set RANGER_KAFKA_SERVICE.');
+const token = await createTokenProvider(c.auth, { request: requestJson }).getToken();
+const identity = await requestJson(`${new URL(c.auth.url).origin}/api/v1/auth/me`, { token });
+if (!identity.username) throw new Error('Authenticated workload identity is unavailable.');
+const url = `${ranger.origin}/service/public/v2/api/policy`;
+const current = await requestJson(url, { token });
+const specs = [
+  { name: 'axon-mule-demo-topics', kind: 'topic',
+    values: [c.paymentsTopic, c.alertsTopic], access: ['create', 'describe', 'publish', 'consume'] },
+  { name: 'axon-mule-demo-groups', kind: 'consumergroup',
+    values: [c.groupId, 'axon-flink-detection-v1', 'axon-flink-lakehouse-v1'],
+    access: ['describe', 'consume'] }
+];
+if (!Array.isArray(current) || specs.some(s =>
+  current.some(p => p.service === service && p.name === s.name)))
+  throw new Error('Unexpected policy inventory or a demo policy already exists; inspect it manually.');
+for (const spec of specs) {
+  if (spec.values.some(value => !value || /[*?]/.test(value)))
+    throw new Error('Only exact resource names are allowed.');
+  await requestJson(url, { token, method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ service, name: spec.name, policyType: 0,
+      isEnabled: true, isAuditEnabled: true,
+      resources: { [spec.kind]: { values: spec.values, isExcludes: false, isRecursive: false } },
+      policyItems: [{ users: [identity.username], delegateAdmin: false,
+        accesses: spec.access.map(type => ({ type, isAllowed: true })) }] })
+  });
+  console.log(`Created ${spec.name}`);
+}
+JS
+```
+
+If the second `POST` fails, the first policy can already exist; inspect it
+before retrying instead of overwriting it. The policies grant the authenticated
+identity, not another user's account or Flink's separate service identity.
 
 The web app generates 24 synthetic payments per batch. A ring-shaped subset is
 `A100 → B200..B205 → C300 → A100`, plus unrelated pairs, all prefixed `SYN-`.
@@ -465,6 +548,13 @@ CSA hosts the Flink computations; it consumes CSM topics:
    IDs from the deployed console. Verify RUNNING state **and** successful
    checkpoints/input/output metrics in the Flink job UI.
 
+Set `STREAMING_API_URL` to the CSA origin shown above. A successful authenticated
+project API check displays **connected**, even before jobs exist; the banner
+does not count CSA as pipeline-ready until the configured detection job is
+actually `RUNNING`. `STREAMING_API_TOKEN` is optional when AWC access-key auth
+applies. `STREAMING_STATUS_URL` and `STREAMING_TOKEN` remain independent job
+checks; a connected API is not proof of running jobs.
+
 The SQL uses upstream SQL Client aliases `default_catalog.default_database` for
 the temporary Kafka source. If CSA supplies different aliases, use the actual
 catalog/database shown by its SQL console. This is a deployment compatibility
@@ -504,6 +594,11 @@ Rendered SQL is written to ignored `generated/` with owner-only permissions and
 contains credentials. Never commit it, upload it to public storage, or log it.
 If using an engine secret-provider facility, substitute secret references instead
 of embedding credentials in SQL and restrict job-config access.
+The access key used for the observed admin setup has broad platform roles: do
+not submit it in persisted CSA job SQL. Provision a separate least-privilege
+Flink identity and verify the deployment's supported secret-storage and renewal
+mechanism before submitting the templates. Neither safe credential storage nor
+the connector runtime compatibility has yet been verified for these jobs.
 
 1. Register the Harmony REST Iceberg catalog using the `CREATE CATALOG` statement
    in `flink-lakehouse.sql`. This uses Iceberg OAuth client credentials and
@@ -526,8 +621,8 @@ contract rather than guessing a job payload. Authenticated read-only
 `GET /api/v2/projects` and `GET /api/v2/ddl/connectors` were verified at the
 observed Streaming SQL Console origin. They showed existing projects and
 registered Kafka/Iceberg connectors; **registration does not prove runtime
-classpath compatibility**. No use-case jobs were submitted while Kafka denied
-topic creation. This repository does not claim a native AWC job-import manifest.
+classpath compatibility**. At the latest check, no use-case jobs had been
+submitted. This repository does not claim a native AWC job-import manifest.
 
 Detection rules aggregate **one-minute UTC event-time tumbling windows** with a
 5-second watermark: at least 3 distinct counterparties and USD 10,000 total
@@ -612,10 +707,10 @@ the case evidence.
 
 ## 7. Deploy the Agent Studio case agent
 
-Agent Studio's actual authenticated registry
-`GET /api/v1/llm-endpoints` returned `items: []`, and factory
-`GET /api/v1/agent-deployment` returned `items: []` for this workload.
-These are inventories of that Studio instance, **not all AWC models**.
+Agent Studio's authenticated registry initially returned `items: []` from
+`GET /api/v1/llm-endpoints`; the factory's `GET /api/v1/agent-deployment`
+returned `items: []`. These are inventories of that Studio instance, **not all
+AWC models**.
 The separate AI Gateway and Inference engine exposes the running OpenAI-compatible
 `axon-model-endpoint` (`Qwen/Qwen2.5-7B-Instruct`) and the running external
 `maui-bedrock` gateway. On December 30, 2026 an authenticated request containing
@@ -650,6 +745,18 @@ configure a real agent before enabling drafting:
    does not invent an invocation URL or claim a bridge is deployed.
 5. Inject the resulting HTTPS endpoint as `AGENT_DRAFT_URL`; use AWC automatic
    bearer auth or `AGENT_TOKEN` only if a distinct deployment token is required.
+
+For the observed Studio, a user-scoped, non-default `axon-mule-caii` entry was
+created through its `POST /api/v1/llm-endpoints` API with provider `CAII`,
+model `Qwen/Qwen2.5-7B-Instruct`, and the discovered model endpoint's OpenAI
+base URL. No credential was stored. Its
+`POST /api/v1/llm-endpoints/{endpoint_id}/test/basic` returned
+`success: false` with an authentication error. The directly invoked model
+accepts a renewable AWC bearer token, but the Studio-to-model authentication
+mechanism has not yet been verified. Do not store an expiring access token as a
+permanent API key or mark the model connected until a supported renewable
+credential method is configured and the Studio test succeeds. No case-agent
+deployment or app invocation was verified by registering this entry.
 
 App-defined adapter receives `POST` JSON `{instruction, evidence}`. Evidence
 contains the stream alert, bounded two-hop Lakehouse payments (latest 500),

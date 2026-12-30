@@ -312,6 +312,50 @@ export function createServices(
           );
         }
       };
+      const streamingStatus = async () => {
+        const { apiUrl, apiToken, url, token } = config.streaming;
+        if (apiUrl) {
+          const api = await probe(
+            "streaming",
+            "Streaming Analytics",
+            true,
+            async () => {
+              const projects = await request(`${apiUrl}/api/v2/projects`, {
+                token: apiToken || (await auth.getToken()),
+              });
+              if (!Array.isArray(projects))
+                throw new AppError(502, "CSA project API response is invalid.");
+            },
+          );
+          if (api.state !== "verified") return api;
+          if (!url)
+            return status(
+              "streaming",
+              "Streaming Analytics",
+              "connected",
+              "CSA project API connected. Detection job is not configured or verified.",
+            );
+        }
+        const job = await probe(
+          "streaming",
+          "Streaming Analytics",
+          url,
+          async () => {
+            const result = await request(url, {
+              token: token || (await auth.getToken()),
+            });
+            if (result.state !== "RUNNING")
+              throw new AppError(502, "Configured Flink detection job is not RUNNING.");
+          },
+          "Set the CSA API URL and authenticated detection-job status endpoint.",
+        );
+        if (apiUrl)
+          job.detail =
+            job.state === "verified"
+              ? "CSA project API connected and detection job is RUNNING."
+              : `CSA project API connected. Detection job check failed: ${job.detail}`;
+        return job;
+      };
       return Promise.all([
         status(
           "streams",
@@ -326,22 +370,7 @@ export function createServices(
               ? `Kafka producer and consumer connected. Last event: ${lastConsumedAt || "none received yet"}.`
               : "Set broker listener and TLS/SASL credentials."),
         ),
-        probe(
-          "streaming",
-          "Streaming Analytics",
-          config.streaming.url,
-          async () => {
-            const result = await request(config.streaming.url, {
-              token: config.streaming.token || (await auth.getToken()),
-            });
-            if (result.state !== "RUNNING")
-              throw new AppError(
-                502,
-                "Configured Flink detection job is not RUNNING.",
-              );
-          },
-          "Set the authenticated detection-job status endpoint.",
-        ),
+        streamingStatus(),
         probe(
           "harmony",
           "Harmony Catalog",

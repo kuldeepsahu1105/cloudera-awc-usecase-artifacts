@@ -1014,9 +1014,8 @@ tbody tr:hover {
   font-weight: 600;
 }
 .creator-credit small {
-  display: block;
+  font-size: inherit;
   font-weight: 400;
-  margin-top: 3px;
 }
 .message {
   display: flex;

@@ -55,18 +55,21 @@ The existing `harmonycatalog` warehouse is reused. Dedicated namespace
 `graph_payments` views were created without changing the existing Glue pipeline.
 The app's own Harmony and Lakehouse health checks passed.
 
-**Remaining blockers:** the workload receives Kafka
-`TOPIC_AUTHORIZATION_FAILED` (29) when creating the demo topics. No payments
-were directly inserted into Trino or substituted from Sample mode. CSA project
-and connector APIs work, including registered Kafka/Iceberg connectors, but the
-two use-case jobs have not been submitted. Agent Studio's authenticated
-endpoint registry and deployment inventory both return zero available entries.
-Separately, AWC AI Gateway and Inference reports `axon-model-endpoint` and
+The workload originally received Kafka `TOPIC_AUTHORIZATION_FAILED` (29).
+Scoped Ranger policies now grant the workload access to the two exact demo topics
+and three consumer groups; both topics were created and a batch of 24 synthetic
+events was published to and consumed from live Kafka. No payments were directly
+inserted into Trino or substituted from Sample mode. CSA project and connector
+APIs work, including registered Kafka/Iceberg connectors, but the two use-case
+jobs have not been submitted. A user-scoped `axon-mule-caii` model entry was
+registered in Agent Studio without a stored secret; its connection test fails
+authentication, and no case agent has been deployed. Separately, AWC AI Gateway
+and Inference reports `axon-model-endpoint` and
 `maui-bedrock` running; an authenticated synthetic prompt to the former returned
 a model response and invocation ID. That is not an Agent Studio case-agent
-invocation. A Ranger/topic administrator, Agent Studio model registration,
-case-agent deployment and a verified invocation adapter are still needed before
-end-to-end live flow can be accepted. PuppyGraph remains the authorized dummy,
+invocation. CSA job deployment and Agent Studio model authentication, case-agent
+deployment and a verified invocation adapter are still needed before end-to-end
+live flow can be accepted. PuppyGraph remains the authorized dummy,
 not an installed Marketplace engine. Planned CSM/CSA lineage is explicitly
 marked not deployed; metadata properties are not Ranger policies.
 
