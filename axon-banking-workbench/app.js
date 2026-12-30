@@ -1,0 +1,305 @@
+"use strict";
+
+const configs = {
+  service: {title: "Branch service", description: "Investigate feedback and related call-center activity.", list: "Feedback queue", chart: "Feedback by status", id: "customer_id", date: "feedback_date", status: true, branch: true},
+  customers: {title: "Customer 360", description: "Explore a customer’s accounts, feedback and calls together.", list: "Customers", chart: "Customers by status", id: "customer_id", date: "created_at", status: true, branch: true},
+  campaigns: {title: "Campaigns", description: "Review campaigns, seasonal context, performance and enrollments.", list: "Campaign-season rows", chart: "Campaign-season rows by channel", id: "campaignid", date: "startdate", status: true, branch: false},
+  operations: {title: "Branch operations", description: "Explore daily operations, branch tasks and transactions.", list: "Daily operations", chart: "Operations by branch", id: "branch_id", date: "operation_date", status: false, branch: true},
+};
+const columns = {
+  service: [{key: "branch", title: "Branch", value: (r) => text(r.branch_name, `Branch ${text(r.branch_id)}`)}, {key: "type", title: "Type", field: "feedback_type"}, {key: "status", title: "Status", field: "feedback_status"}, {key: "date", title: "Date", field: "feedback_date"}],
+  customers: [{key: "name", title: "Customer", value: (r) => `${text(r.first_name, "")} ${text(r.last_name, "")}`.trim()}, {key: "type", title: "Type", field: "customer_type"}, {key: "status", title: "Status", field: "customer_status"}, {key: "date", title: "Created", field: "created_at"}],
+  campaigns: [{key: "name", title: "Campaign", field: "campaignname"}, {key: "channel", title: "Channel", field: "channel"}, {key: "status", title: "Status", field: "status"}, {key: "date", title: "Start date", field: "startdate"}],
+  operations: [{key: "branch", title: "Branch", value: (r) => text(r.branch_name, `Branch ${text(r.branch_id)}`)}, {key: "customers", title: "Customers", field: "customers_served"}, {key: "transactions", title: "Transactions", field: "transactions_processed"}, {key: "date", title: "Date", field: "operation_date"}],
+};
+const state = {workflow: "service", data: null, selected: null, filters: {}, page: 0, sort: "date", direction: "desc", listVersion: 0, detailVersion: 0};
+const $ = (id) => document.getElementById(id);
+const text = (value, fallback = "Not available") => value === null || value === undefined || value === "" ? fallback : String(value);
+const el = (tag, className, value) => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (value !== undefined) node.textContent = text(value);
+  return node;
+};
+const tag = (value) => {
+  const cls = /^(active|closed|resolved|yes|completed)$/i.test(text(value, "")) ? "green" : /^(open|no|in progress)$/i.test(text(value, "")) ? "amber" : "";
+  return el("span", `tag ${cls}`, value);
+};
+const section = (title) => {
+  const node = el("section", "detail-section");
+  node.append(el("h3", "", title));
+  return node;
+};
+const facts = (items) => {
+  const grid = el("div", "facts");
+  for (const [label, value] of items) {
+    const item = el("div", "");
+    item.append(el("div", "fact-label", label), el("div", "fact-value", value));
+    grid.append(item);
+  }
+  return grid;
+};
+const notice = (message, error = false) => {
+  $("notice").classList.toggle("error", error);
+  $("notice").lastElementChild.textContent = message;
+};
+
+async function getJSON(path, params) {
+  const response = await fetch(`${path}?${new URLSearchParams(params)}`, {cache: "no-store"});
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || "Unable to load data.");
+  return payload;
+}
+
+function renderChart(data) {
+  const chart = $("chart");
+  chart.replaceChildren();
+  $("total-count").textContent = `${data.total.toLocaleString()} matching records`;
+  if (!data.chart.length) {
+    chart.append(el("p", "chart-empty", "No records match these filters."));
+    return;
+  }
+  const max = Math.max(...data.chart.map((item) => item.value), 1);
+  for (const item of data.chart) {
+    const row = el("div", "bar-row");
+    const track = el("div", "bar-track");
+    const fill = el("div", "bar-fill");
+    fill.style.width = `${100 * item.value / max}%`;
+    track.append(fill);
+    row.append(el("span", "bar-label", item.label), track, el("strong", "bar-value", item.value.toLocaleString()));
+    chart.append(row);
+  }
+}
+
+function labelRecord(row) {
+  switch (state.workflow) {
+    case "service": return {title: `${text(row.branch_name, `Branch ${text(row.branch_id)}`)} · #${text(row.feedback_id)}`, subtitle: `${text(row.feedback_type)} · Customer ${text(row.customer_id)}`, status: row.feedback_status};
+    case "customers": return {title: `${text(row.first_name, "")} ${text(row.last_name, "")}`.trim() || `Customer ${text(row.customer_id)}`, subtitle: `Customer ${text(row.customer_id)} · ${text(row.customer_type)}`, status: row.customer_status};
+    case "campaigns": return {title: text(row.campaignname), subtitle: `${text(row.channel)} · ${text(row.seasonname)}`, status: row.status};
+    default: return {title: text(row.branch_name, `Branch ${text(row.branch_id)}`), subtitle: `${text(row.transactions_processed)} transactions · ${text(row.customers_served)} customers served`, status: null};
+  }
+}
+
+function renderList() {
+  const list = $("records");
+  list.replaceChildren();
+  const data = state.data;
+  $("record-count").textContent = data ? `${data.total.toLocaleString()} matching` : "—";
+  if (!data || !data.rows.length) {
+    list.append(el("p", "empty", data ? "No records found. Try adjusting the filters." : "Records will appear when data is available."));
+    renderDetail(null);
+  } else {
+    if (!data.rows.includes(state.selected)) state.selected = data.rows[0];
+    const table = el("table", "data-table");
+    const head = el("thead", "");
+    const headRow = el("tr", "");
+    headRow.append(el("th", "select-heading", "Select"));
+    for (const column of columns[state.workflow]) {
+      const th = el("th", "");
+      th.scope = "col";
+      if (state.sort === column.key) th.setAttribute("aria-sort", state.direction === "asc" ? "ascending" : "descending");
+      const button = el("button", "sort-button", `${column.title} ${state.sort === column.key ? (state.direction === "asc" ? "↑" : "↓") : "↕"}`);
+      button.type = "button";
+      button.addEventListener("click", () => {
+        state.direction = state.sort === column.key && state.direction === "asc" ? "desc" : "asc";
+        state.sort = column.key;
+        state.page = 0;
+        load();
+      });
+      th.append(button);
+      headRow.append(th);
+    }
+    head.append(headRow);
+    table.append(head);
+    const body = el("tbody", "");
+    for (const row of data.rows) {
+      const label = labelRecord(row);
+      const tr = el("tr", row === state.selected ? "selected" : "");
+      const cell = el("td", "");
+      const radio = el("input", "");
+      radio.type = "radio";
+      radio.name = "selected-record";
+      radio.checked = row === state.selected;
+      radio.setAttribute("aria-label", `Select ${label.title}`);
+      radio.addEventListener("change", () => { state.selected = row; renderList(); });
+      cell.append(radio);
+      tr.append(cell);
+      for (const column of columns[state.workflow]) {
+        const td = el("td", "");
+        const value = column.value ? column.value(row) : row[column.field];
+        if (column.key === "status") td.append(tag(value));
+        else td.textContent = text(value);
+        tr.append(td);
+      }
+      body.append(tr);
+    }
+    table.append(body);
+    list.append(table);
+    renderDetail(state.selected);
+  }
+  $("previous").disabled = !data || state.page === 0;
+  $("next").disabled = !data || (state.page + 1) * data.page_size >= data.total || state.page >= 400;
+  $("page-label").textContent = data ? `Page ${state.page + 1} · ${data.rows.length} shown` : "";
+}
+
+function relatedSection(title, rows, describe) {
+  const node = section(`${title} · ${rows.length}${rows.length === 25 ? "+" : ""}`);
+  if (!rows.length) {
+    node.append(el("p", "related-empty", "No matching records found."));
+    return node;
+  }
+  for (const row of rows) {
+    const item = el("div", "related");
+    const copy = el("div", "");
+    const [main, sub] = describe(row);
+    copy.append(el("strong", "", main), el("small", "", sub));
+    item.append(copy);
+    node.append(item);
+  }
+  if (rows.length === 25) node.append(el("p", "related-empty", "Showing up to 25 related records."));
+  return node;
+}
+
+function customerLink(id) {
+  if (id === null || id === undefined) return null;
+  const button = el("button", "text-button", `Open customer ${id} →`);
+  button.type = "button";
+  button.addEventListener("click", () => switchWorkflow("customers", String(id)));
+  return button;
+}
+
+async function renderDetail(row) {
+  const detail = $("detail");
+  const version = ++state.detailVersion;
+  detail.replaceChildren();
+  if (!row) {
+    const empty = el("div", "detail-empty");
+    empty.append(el("strong", "", "Nothing selected"), el("p", "", "Select a record to see details and related activity."));
+    detail.append(empty);
+    return;
+  }
+  const workflow = state.workflow;
+  const label = labelRecord(row);
+  const top = el("div", "detail-top");
+  const heading = el("div", "");
+  heading.append(el("h2", "", label.title), el("p", "", label.subtitle));
+  top.append(heading);
+  if (label.status) top.append(tag(label.status));
+  detail.append(top);
+  const info = section("Details");
+  if (workflow === "service") {
+    info.append(el("p", "quote", text(row.feedback_comment, "No comment provided.")));
+    info.append(facts([["Feedback ID", row.feedback_id], ["Customer ID", row.customer_id], ["Rating", row.feedback_rating], ["Branch ID", row.branch_id], ["Date", row.feedback_date], ["Type", row.feedback_type]]));
+    const link = customerLink(row.customer_id);
+    if (link) info.append(link);
+  } else if (workflow === "customers") {
+    info.append(facts([["Customer ID", row.customer_id], ["Customer type", row.customer_type], ["KYC status", row.kyc_status], ["City", row.city], ["Created", row.created_at]]));
+  } else if (workflow === "campaigns") {
+    info.append(facts([["Campaign ID", row.campaignid], ["Start date", row.startdate], ["End date", row.enddate], ["Budget", row.budget], ["Season", row.seasonname], ["Season sales volume", row.salesvolume], ["Season revenue", row.revenuegenerated], ["Season retention rate", row.customerretentionrate]]));
+    info.append(el("p", "data-note", "Season figures describe the season, not this campaign’s performance."));
+  } else {
+    info.append(facts([["Operation ID", row.operation_id], ["Branch ID", row.branch_id], ["Date", row.operation_date], ["Customers served", row.customers_served], ["Transactions processed", row.transactions_processed], ["Staff count", row.staff_count], ["Operational cost", row.operational_cost]]));
+  }
+  detail.append(info);
+  const pending = el("p", "related-empty", "Loading related records…");
+  detail.append(pending);
+  const id = row[configs[workflow].id];
+  if (id === null || id === undefined) {
+    pending.textContent = "Related records can’t be loaded without an ID.";
+    return;
+  }
+  try {
+    const result = await getJSON("/api/details", {workflow, id});
+    if (version !== state.detailVersion) return;
+    pending.remove();
+    const s = result.sections;
+    if (workflow === "service" || workflow === "customers") {
+      if (workflow === "customers") {
+        detail.append(relatedSection("Accounts", s.accounts, (r) => [`${text(r.account_type)} · #${text(r.account_id)}`, `${text(r.account_status)} · Balance ${text(r.balance)} ${text(r.currency_type, "")} · Branch ${text(r.branch_id)}`]));
+        detail.append(relatedSection("Feedback", s.feedback, (r) => [`${text(r.feedback_type)} · #${text(r.feedback_id)}`, `${text(r.feedback_date)} · ${text(r.feedback_status)} · ${text(r.feedback_comment, "No comment")}`]));
+      }
+      detail.append(relatedSection("Call-center interactions", s.calls, (r) => [`${text(r.calltype)} · #${text(r.interactionid)}`, `${text(r.interactiondate)} · Resolved: ${text(r.issueresolved)} · Rating: ${text(r.satisfactionrating)}`]));
+    } else if (workflow === "campaigns") {
+      detail.append(relatedSection("Customer enrollments", s.enrollments, (r) => [`Customer ${text(r.customer_id)}`, `Enrolled ${text(r.enrolled_at)} · #${text(r.customer_campaign_id)}`]));
+      detail.append(relatedSection("Campaign performance records", s.performance, (r) => [`Performance #${text(r.performanceid)}`, `Sales ${text(r.salesvolume)} · Revenue ${text(r.revenuegenerated)} · Conversion ${text(r.conversionrate)} · Responses ${text(r.totalresponses)}`]));
+    } else {
+      detail.append(relatedSection("Branch tasks", s.tasks, (r) => [r.task_name, `${text(r.status)} · ${text(r.priority)} · Due ${text(r.due_date)}`]));
+      detail.append(relatedSection("Branch transactions", s.transactions, (r) => [`${text(r.transaction_type)} · #${text(r.transaction_id)}`, `${text(r.transaction_date)} · ${text(r.transaction_status)} · ${text(r.amount)} ${text(r.currency_type, "")}`]));
+    }
+  } catch (error) {
+    if (version === state.detailVersion) pending.textContent = `Related records unavailable: ${text(error.message)}`;
+  }
+}
+
+function switchWorkflow(workflow, search = "") {
+  state.workflow = workflow;
+  state.page = 0;
+  state.sort = "date";
+  state.direction = "desc";
+  state.selected = null;
+  $("filters").reset();
+  $("filter-search").value = search;
+  state.filters = search ? {q: search} : {};
+  const config = configs[workflow];
+  $("page-title").textContent = config.title;
+  $("breadcrumb").textContent = config.title.toUpperCase();
+  $("page-description").textContent = config.description;
+  $("list-title").textContent = config.list;
+  $("list-description").textContent = "Select a record to investigate.";
+  $("chart-title").textContent = config.chart;
+  $("chart-description").textContent = workflow === "campaigns"
+    ? "Counts of joined campaign-season rows, not distinct campaigns. A campaign may appear more than once."
+    : "Counts across all matching records.";
+  $("branch-filter").hidden = !config.branch;
+  $("status-filter").hidden = !config.status;
+  document.querySelectorAll(".nav-item").forEach((button) => {
+    const active = button.dataset.workflow === workflow;
+    button.classList.toggle("active", active);
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+  load();
+}
+
+async function load() {
+  const version = ++state.listVersion;
+  ++state.detailVersion;
+  $("refresh").disabled = true;
+  $("previous").disabled = true;
+  $("next").disabled = true;
+  notice("Loading matching records from the selected source…");
+  try {
+    const data = await getJSON("/api/workflow", {workflow: state.workflow, page: state.page, sort: state.sort, direction: state.direction, ...state.filters});
+    if (version !== state.listVersion) return;
+    state.data = data;
+    state.selected = null;
+    $("source").textContent = data.source === "sample" ? "●  Sample data" : "●  AWC Trino";
+    notice(data.source === "sample" ? "Sample mode · Illustrative records, not data from your AWC environment." : "Read-only Trino data · Filters apply to this workspace, not the CDV dashboard.");
+    renderChart(data);
+    renderList();
+  } catch (error) {
+    if (version !== state.listVersion) return;
+    state.data = null;
+    state.selected = null;
+    $("source").textContent = "●  Data unavailable";
+    $("chart").replaceChildren(el("p", "chart-empty", "Summary unavailable."));
+    $("total-count").textContent = "—";
+    notice(text(error.message, "Unable to load data. Check the server and retry."), true);
+    renderList();
+  } finally {
+    if (version === state.listVersion) $("refresh").disabled = false;
+  }
+}
+
+document.querySelectorAll(".nav-item").forEach((button) => button.addEventListener("click", () => switchWorkflow(button.dataset.workflow)));
+$("filters").addEventListener("submit", (event) => {
+  event.preventDefault();
+  state.filters = Object.fromEntries([["q", $("filter-search").value.trim()], ["branch", $("filter-branch").value], ["status", $("filter-status").value.trim()], ["from", $("filter-from").value], ["to", $("filter-to").value]].filter(([, value]) => value));
+  state.page = 0;
+  load();
+});
+$("filters").addEventListener("reset", () => { state.filters = {}; state.page = 0; load(); });
+$("previous").addEventListener("click", () => { if (state.page > 0) { state.page--; load(); } });
+$("next").addEventListener("click", () => { state.page++; load(); });
+$("refresh").addEventListener("click", load);
+switchWorkflow("service");

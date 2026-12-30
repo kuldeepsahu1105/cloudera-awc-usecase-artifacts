@@ -1,3 +1,7 @@
 .DS_Store
 __pycache__/
 *.py[cod]
+/axon-banking-workbench/.env
+/axon-banking-workbench/.env.*
+!/axon-banking-workbench/.env.example
+/axon-banking-workbench/.venv/

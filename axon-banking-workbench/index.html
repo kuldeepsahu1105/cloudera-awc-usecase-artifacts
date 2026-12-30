@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Axon | Banking workbench</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Axon banking workbench home"><span class="brand-mark">A</span><span>AXON <small> / BANKING</small></span></a>
+    <span class="topbar-title">Banking workbench</span>
+    <span id="source" class="source" aria-live="polite">Connecting…</span>
+  </header>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="sidebar-label">WORKSPACE</div>
+      <nav aria-label="Workflows">
+        <button class="nav-item active" data-workflow="service" aria-current="page"><span class="nav-icon">◫</span> Branch service <span class="arrow">↗</span></button>
+        <button class="nav-item" data-workflow="customers"><span class="nav-icon">◉</span> Customers <span class="arrow">↗</span></button>
+        <button class="nav-item" data-workflow="campaigns"><span class="nav-icon">◈</span> Campaigns <span class="arrow">↗</span></button>
+        <button class="nav-item" data-workflow="operations"><span class="nav-icon">▤</span> Branch operations <span class="arrow">↗</span></button>
+      </nav>
+      <div class="sidebar-bottom"><span class="sidebar-dot"></span><span>Read-only workspace<br><small>Powered by Project Axon</small></span></div>
+    </aside>
+    <main>
+      <div class="page-heading">
+        <div><div class="breadcrumb">WORKSPACE <span>/</span> <span id="breadcrumb">BRANCH SERVICE</span></div><h1 id="page-title">Branch service</h1><p id="page-description">Follow customer feedback and find related call-center interactions.</p></div>
+        <button id="refresh" class="refresh" type="button"><span aria-hidden="true">↻</span> Refresh data</button>
+      </div>
+      <div id="notice" class="notice" role="status"><span class="notice-dot"></span><span>Loading workbench data…</span></div>
+      <form id="filters" class="filters">
+        <label>Search <input id="filter-search" type="search" maxlength="120" placeholder="Search records"></label>
+        <label id="branch-filter">Branch ID <input id="filter-branch" type="number" min="0" max="999999999" placeholder="All branches"></label>
+        <label id="status-filter">Status <input id="filter-status" type="text" maxlength="120" placeholder="All statuses"></label>
+        <label>From <input id="filter-from" type="date"></label>
+        <label>To <input id="filter-to" type="date"></label>
+        <div class="filter-actions"><button type="submit" class="primary">Apply filters</button><button type="reset" class="refresh">Clear</button></div>
+      </form>
+      <section class="summary" aria-label="Filtered data summary">
+        <div class="summary-header"><div><h2 id="chart-title">Feedback by status</h2><p id="chart-description">Counts across all matching records.</p></div><strong id="total-count">—</strong></div>
+        <div id="chart" class="chart" aria-live="polite"></div>
+      </section>
+      <section class="workspace" aria-label="Record investigation">
+        <div class="list-pane">
+          <div class="pane-heading"><div><h2 id="list-title">Feedback queue</h2><p id="list-description">Select a record to investigate.</p></div><span id="record-count" class="count">0 records</span></div>
+          <div id="records" class="records table-scroll" aria-live="polite"></div>
+          <div class="pagination"><button id="previous" type="button" class="refresh">Previous</button><span id="page-label"></span><button id="next" type="button" class="refresh">Next</button></div>
+        </div>
+        <div class="detail-pane" id="detail" aria-live="polite"></div>
+      </section>
+      <footer>PROJECT AXON <span>•</span> BANKING WORKBENCH <span class="footer-right">An AWC use case, beyond dashboards.</span></footer>
+    </main>
+  </div>
+</body>
+</html>

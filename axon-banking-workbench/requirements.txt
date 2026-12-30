@@ -1,0 +1,2 @@
+trino>=0.330,<1
+python-dotenv>=1.0,<2
