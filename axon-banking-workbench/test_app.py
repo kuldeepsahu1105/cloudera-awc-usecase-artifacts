@@ -1,5 +1,6 @@
 import os
 import json
+import sqlite3
 import sys
 import tempfile
 import types
@@ -88,6 +89,7 @@ class WorkflowTests(unittest.TestCase):
             later_page = workflows.load_workflow("service", {"status": "Open", "page": "1"})
         self.assertEqual(data["total"], 1)
         self.assertEqual(data["chart"], [{"label": "Open", "value": 1}])
+        self.assertEqual(data["secondary_chart"], [{"label": "Service", "value": 1}])
         self.assertEqual(data["rows"][0]["feedback_id"], 1041)
         self.assertEqual(later_page["rows"], [])
         self.assertEqual(later_page["total"], 1)
@@ -97,18 +99,68 @@ class WorkflowTests(unittest.TestCase):
             data = workflows.load_details("customers", {"id": "1008"})
         self.assertEqual(data["sections"]["calls"][0]["customerid"], 1008)
         self.assertEqual(data["sections"]["accounts"][0]["branch_id"], 12)
+        self.assertEqual(data["sections"]["transactions"][0]["account_number"], data["sections"]["accounts"][0]["account_number"])
         self.assertTrue(all(row["customer_id"] == 1008 for row in data["sections"]["feedback"]))
+
+    def test_customer_link_filter_is_exact(self):
+        filters = workflows.parse_filters("customers", {"customer_id": "1008"})
+        clause, values = workflows.where_clause(workflows.WORKFLOWS["customers"], filters)
+        self.assertIn("c.customer_id = ?", clause)
+        self.assertEqual(values, [1008])
+        with patch.dict(os.environ, {"AXON_DATA_SOURCE": "sample"}, clear=True):
+            self.assertEqual(workflows.load_workflow("customers", {"customer_id": "100"})["total"], 0)
+        with self.assertRaises(ValueError):
+            workflows.parse_filters("service", {"customer_id": "1008"})
+
+    def test_customer_transactions_match_account_number_without_duplicate_rows(self):
+        conn = sqlite3.connect(":memory:")
+        self.addCleanup(conn.close)
+        conn.execute("ATTACH DATABASE ':memory:' AS core_banking_db")
+        conn.execute("CREATE TABLE core_banking_db.account (customer_id INTEGER, account_number INTEGER)")
+        conn.execute('CREATE TABLE core_banking_db."transaction" (transaction_id INTEGER, account_number INTEGER, transaction_date TEXT, transaction_type TEXT, transaction_status TEXT, amount REAL, currency_type TEXT, branch_id INTEGER)')
+        conn.executemany("INSERT INTO core_banking_db.account VALUES (?, ?)", [(1, 101), (1, 101), (2, 102)])
+        conn.executemany('INSERT INTO core_banking_db."transaction" VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+            (11, 101, "2026-01-01", "Deposit", "Completed", 4, "USD", 1),
+            (12, 102, "2026-01-02", "Withdrawal", "Completed", 5, "USD", 1),
+        ])
+        sql = workflows.DETAILS["customers"]["transactions"][0].replace("glue.core_banking_db.", "core_banking_db.")
+        rows = conn.execute(sql, [1]).fetchall()
+        self.assertEqual([row[0] for row in rows], [11])
+
+    def test_branch_lookup_does_not_multiply_or_remove_fact_rows(self):
+        conn = sqlite3.connect(":memory:")
+        self.addCleanup(conn.close)
+        conn.execute("ATTACH DATABASE ':memory:' AS branch_management_db")
+        conn.execute("CREATE TABLE branch_management_db.branches (branch_id INTEGER, branch_name TEXT)")
+        conn.execute("CREATE TABLE branch_management_db.daily_operations (operation_id TEXT, branch_id INTEGER)")
+        conn.executemany("INSERT INTO branch_management_db.branches VALUES (?, ?)", [(1, "North"), (1, "South"), (2, "West"), (2, "West")])
+        conn.executemany("INSERT INTO branch_management_db.daily_operations VALUES (?, ?)", [("same", 1), ("same", 1), ("other", 2), ("missing", 3)])
+        source = workflows.WORKFLOWS["operations"]["from"].replace("glue.branch_management_db.", "branch_management_db.")
+        rows = conn.execute(f"SELECT o.operation_id, b.branch_name FROM {source} ORDER BY o.operation_id, b.branch_name").fetchall()
+        self.assertEqual(rows, [("missing", None), ("other", "West"), ("same", "Multiple branch names"), ("same", "Multiple branch names")])
+
+    def test_related_section_failure_does_not_hide_other_details(self):
+        conn = MagicMock()
+        def result(cursor, sql, values):
+            if 'FROM glue.core_banking_db."transaction"' in sql:
+                raise RuntimeError("unavailable")
+            return [{"record": 1}]
+        with patch.dict(os.environ, {}, clear=True), patch.object(workflows, "connection", return_value=conn), patch.object(workflows, "query", side_effect=result), patch.object(workflows.LOG, "exception"):
+            data = workflows.load_details("customers", {"id": "1"})
+        self.assertIn("transactions", data["section_errors"])
+        self.assertIn("accounts", data["sections"])
+        self.assertNotIn("transactions", data["sections"])
 
     def test_live_query_uses_parameters_and_closes_connection(self):
         cursor = MagicMock()
         cursor.description = [("total",)]
-        cursor.fetchall.side_effect = [[(1,)], [("Open",)], [(42,)]]
+        cursor.fetchall.side_effect = [[(1,)], [("Open",)], [("Service",)], [(42,)]]
         conn = MagicMock()
         conn.cursor.return_value = cursor
         with patch.dict(os.environ, {}, clear=True), patch.object(workflows, "connection", return_value=conn):
             result = workflows.load_workflow("service", {"q": "Ada", "sort": "status", "direction": "asc", "page": "1"})
         self.assertEqual(result["total"], 1)
-        self.assertEqual(cursor.execute.call_count, 3)
+        self.assertEqual(cursor.execute.call_count, 4)
         for call in cursor.execute.call_args_list:
             self.assertNotIn("Ada", call.args[0])
             self.assertIn("Ada", call.args[1])

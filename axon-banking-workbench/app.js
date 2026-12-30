@@ -1,20 +1,21 @@
 "use strict";
 
 const configs = {
-  service: {title: "Branch service", description: "Investigate feedback and related call-center activity.", list: "Feedback queue", chart: "Feedback by status", id: "customer_id", date: "feedback_date", status: true, branch: true},
-  customers: {title: "Customer 360", description: "Explore a customer’s accounts, feedback and calls together.", list: "Customers", chart: "Customers by status", id: "customer_id", date: "created_at", status: true, branch: true},
-  campaigns: {title: "Campaigns", description: "Review campaigns, seasonal context, performance and enrollments.", list: "Campaign-season rows", chart: "Campaign-season rows by channel", id: "campaignid", date: "startdate", status: true, branch: false},
-  operations: {title: "Branch operations", description: "Explore daily operations, branch tasks and transactions.", list: "Daily operations", chart: "Operations by branch", id: "branch_id", date: "operation_date", status: false, branch: true},
+  service: {title: "Branch service", description: "Investigate feedback, customer context and call-center activity.", list: "Feedback queue", chart: "Feedback by status", secondary: "Feedback by type", id: "customer_id", date: "feedback_date", status: true, branch: true},
+  customers: {title: "Customer 360", description: "Explore customer accounts, transactions, feedback and calls together.", list: "Customers", chart: "Customers by status", secondary: "Customers by type", id: "customer_id", date: "created_at", status: true, branch: true},
+  campaigns: {title: "Campaigns", description: "Review campaigns, seasonal context, performance and enrollments.", list: "Campaign-season rows", chart: "Campaign-season rows by channel", secondary: "Campaign-season rows by season", id: "campaignid", date: "startdate", status: true, branch: false},
+  operations: {title: "Branch operations", description: "Explore daily operations, branch tasks and transactions.", list: "Daily operations", chart: "Operation records by branch", secondary: "Operation records by date", id: "branch_id", date: "operation_date", status: false, branch: true},
 };
 const columns = {
-  service: [{key: "branch", title: "Branch", value: (r) => text(r.branch_name, `Branch ${text(r.branch_id)}`)}, {key: "type", title: "Type", field: "feedback_type"}, {key: "status", title: "Status", field: "feedback_status"}, {key: "date", title: "Date", field: "feedback_date"}],
-  customers: [{key: "name", title: "Customer", value: (r) => `${text(r.first_name, "")} ${text(r.last_name, "")}`.trim()}, {key: "type", title: "Type", field: "customer_type"}, {key: "status", title: "Status", field: "customer_status"}, {key: "date", title: "Created", field: "created_at"}],
-  campaigns: [{key: "name", title: "Campaign", field: "campaignname"}, {key: "channel", title: "Channel", field: "channel"}, {key: "status", title: "Status", field: "status"}, {key: "date", title: "Start date", field: "startdate"}],
-  operations: [{key: "branch", title: "Branch", value: (r) => text(r.branch_name, `Branch ${text(r.branch_id)}`)}, {key: "customers", title: "Customers", field: "customers_served"}, {key: "transactions", title: "Transactions", field: "transactions_processed"}, {key: "date", title: "Date", field: "operation_date"}],
+  service: [{key: "customer", title: "Customer ID", field: "customer_id"}, {key: "branch", title: "Branch", value: (r) => branchLabel(r)}, {key: "type", title: "Feedback type", field: "feedback_type"}, {key: "rating", title: "Rating", field: "feedback_rating"}, {key: "status", title: "Status", field: "feedback_status"}, {key: "date", title: "Date", field: "feedback_date"}],
+  customers: [{key: "name", title: "Customer", value: (r) => `${text(r.first_name, "")} ${text(r.last_name, "")}`.trim() || `Customer ${text(r.customer_id)}`}, {key: "type", title: "Type", field: "customer_type"}, {key: "status", title: "Status", field: "customer_status"}, {key: "kyc", title: "KYC", field: "kyc_status"}, {key: "city", title: "City", field: "city"}, {key: "date", title: "Created", field: "created_at"}],
+  campaigns: [{key: "name", title: "Campaign", field: "campaignname"}, {key: "channel", title: "Channel", field: "channel"}, {key: "season", title: "Season", field: "seasonname"}, {key: "budget", title: "Budget", field: "budget"}, {key: "status", title: "Status", field: "status"}, {key: "date", title: "Start date", field: "startdate"}],
+  operations: [{key: "branch", title: "Branch", value: (r) => branchLabel(r)}, {key: "customers", title: "Customers served", field: "customers_served"}, {key: "transactions", title: "Transactions processed", field: "transactions_processed"}, {key: "staff", title: "Staff", field: "staff_count"}, {key: "date", title: "Date", field: "operation_date"}],
 };
 const state = {workflow: "service", data: null, selected: null, filters: {}, page: 0, sort: "date", direction: "desc", listVersion: 0, detailVersion: 0};
 const $ = (id) => document.getElementById(id);
 const text = (value, fallback = "Not available") => value === null || value === undefined || value === "" ? fallback : String(value);
+const branchLabel = (row) => row.branch_name ? `${row.branch_name} · ID ${text(row.branch_id)}` : `Branch ID ${text(row.branch_id)}`;
 const el = (tag, className, value) => {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -52,31 +53,35 @@ async function getJSON(path, params) {
 }
 
 function renderChart(data) {
-  const chart = $("chart");
-  chart.replaceChildren();
   $("total-count").textContent = `${data.total.toLocaleString()} matching records`;
-  if (!data.chart.length) {
-    chart.append(el("p", "chart-empty", "No records match these filters."));
-    return;
-  }
-  const max = Math.max(...data.chart.map((item) => item.value), 1);
-  for (const item of data.chart) {
-    const row = el("div", "bar-row");
-    const track = el("div", "bar-track");
-    const fill = el("div", "bar-fill");
-    fill.style.width = `${100 * item.value / max}%`;
-    track.append(fill);
-    row.append(el("span", "bar-label", item.label), track, el("strong", "bar-value", item.value.toLocaleString()));
-    chart.append(row);
+  for (const [id, items] of [["chart", data.chart], ["secondary-chart", data.secondary_chart]]) {
+    const chart = $(id);
+    chart.replaceChildren();
+    if (!items.length) {
+      chart.append(el("p", "chart-empty", "No records match these filters."));
+      continue;
+    }
+    const max = Math.max(...items.map((item) => item.value), 1);
+    for (const item of items) {
+      const row = el("div", "bar-row");
+      const track = el("div", "bar-track");
+      const fill = el("div", "bar-fill");
+      fill.style.width = `${100 * item.value / max}%`;
+      track.append(fill);
+      const label = el("span", "bar-label", item.label);
+      label.title = text(item.label);
+      row.append(label, track, el("strong", "bar-value", item.value.toLocaleString()));
+      chart.append(row);
+    }
   }
 }
 
 function labelRecord(row) {
   switch (state.workflow) {
-    case "service": return {title: `${text(row.branch_name, `Branch ${text(row.branch_id)}`)} · #${text(row.feedback_id)}`, subtitle: `${text(row.feedback_type)} · Customer ${text(row.customer_id)}`, status: row.feedback_status};
+    case "service": return {title: `${branchLabel(row)} · #${text(row.feedback_id)}`, subtitle: `${text(row.feedback_type)} · Customer ${text(row.customer_id)}`, status: row.feedback_status};
     case "customers": return {title: `${text(row.first_name, "")} ${text(row.last_name, "")}`.trim() || `Customer ${text(row.customer_id)}`, subtitle: `Customer ${text(row.customer_id)} · ${text(row.customer_type)}`, status: row.customer_status};
     case "campaigns": return {title: text(row.campaignname), subtitle: `${text(row.channel)} · ${text(row.seasonname)}`, status: row.status};
-    default: return {title: text(row.branch_name, `Branch ${text(row.branch_id)}`), subtitle: `${text(row.transactions_processed)} transactions · ${text(row.customers_served)} customers served`, status: null};
+    default: return {title: branchLabel(row), subtitle: `${text(row.transactions_processed)} transactions · ${text(row.customers_served)} customers served`, status: null};
   }
 }
 
@@ -122,6 +127,9 @@ function renderList() {
       radio.checked = row === state.selected;
       radio.setAttribute("aria-label", `Select ${label.title}`);
       radio.addEventListener("change", () => { state.selected = row; renderList(); });
+      tr.addEventListener("click", (event) => {
+        if (event.target !== radio) { state.selected = row; renderList(); }
+      });
       cell.append(radio);
       tr.append(cell);
       for (const column of columns[state.workflow]) {
@@ -142,7 +150,12 @@ function renderList() {
   $("page-label").textContent = data ? `Page ${state.page + 1} · ${data.rows.length} shown` : "";
 }
 
-function relatedSection(title, rows, describe) {
+function relatedSection(title, rows, describe, error) {
+  if (error) {
+    const node = section(title);
+    node.append(el("p", "related-error", error));
+    return node;
+  }
   const node = section(`${title} · ${rows.length}${rows.length === 25 ? "+" : ""}`);
   if (!rows.length) {
     node.append(el("p", "related-empty", "No matching records found."));
@@ -213,18 +226,22 @@ async function renderDetail(row) {
     if (version !== state.detailVersion) return;
     pending.remove();
     const s = result.sections;
+    const errors = result.section_errors || {};
     if (workflow === "service" || workflow === "customers") {
       if (workflow === "customers") {
-        detail.append(relatedSection("Accounts", s.accounts, (r) => [`${text(r.account_type)} · #${text(r.account_id)}`, `${text(r.account_status)} · Balance ${text(r.balance)} ${text(r.currency_type, "")} · Branch ${text(r.branch_id)}`]));
-        detail.append(relatedSection("Feedback", s.feedback, (r) => [`${text(r.feedback_type)} · #${text(r.feedback_id)}`, `${text(r.feedback_date)} · ${text(r.feedback_status)} · ${text(r.feedback_comment, "No comment")}`]));
+        detail.append(relatedSection("Accounts", s.accounts || [], (r) => [`${text(r.account_type)} · Account ID ${text(r.account_id)}`, `Number ${text(r.account_number)} · ${text(r.account_status)} · Balance ${text(r.balance)} ${text(r.currency_type, "")} · Branch ${text(r.branch_id)}`], errors.accounts));
+        detail.append(relatedSection("Transactions on customer accounts", s.transactions || [], (r) => [`${text(r.transaction_type)} · #${text(r.transaction_id)}`, `${text(r.transaction_date)} · ${text(r.transaction_status)} · ${text(r.amount)} ${text(r.currency_type, "")} · Account ${text(r.account_number)} · Branch ${text(r.branch_id)}`], errors.transactions));
+        detail.append(relatedSection("Feedback", s.feedback || [], (r) => [`${text(r.feedback_type)} · #${text(r.feedback_id)}`, `${text(r.feedback_date)} · ${text(r.feedback_status)} · ${text(r.feedback_comment, "No comment")}`], errors.feedback));
+      } else {
+        detail.append(relatedSection("Related customer", s.customer || [], (r) => [`${text(r.first_name, "")} ${text(r.last_name, "")}`.trim() || `Customer ${text(r.customer_id)}`, `${text(r.customer_type)} · ${text(r.customer_status)} · KYC ${text(r.kyc_status)} · ${text(r.city)}`], errors.customer));
       }
-      detail.append(relatedSection("Call-center interactions", s.calls, (r) => [`${text(r.calltype)} · #${text(r.interactionid)}`, `${text(r.interactiondate)} · Resolved: ${text(r.issueresolved)} · Rating: ${text(r.satisfactionrating)}`]));
+      detail.append(relatedSection("Call-center interactions", s.calls || [], (r) => [`${text(r.calltype)} · #${text(r.interactionid)}`, `${text(r.interactiondate)} · Resolved: ${text(r.issueresolved)} · Rating: ${text(r.satisfactionrating)}`], errors.calls));
     } else if (workflow === "campaigns") {
-      detail.append(relatedSection("Customer enrollments", s.enrollments, (r) => [`Customer ${text(r.customer_id)}`, `Enrolled ${text(r.enrolled_at)} · #${text(r.customer_campaign_id)}`]));
-      detail.append(relatedSection("Campaign performance records", s.performance, (r) => [`Performance #${text(r.performanceid)}`, `Sales ${text(r.salesvolume)} · Revenue ${text(r.revenuegenerated)} · Conversion ${text(r.conversionrate)} · Responses ${text(r.totalresponses)}`]));
+      detail.append(relatedSection("Customer enrollments", s.enrollments || [], (r) => [`Customer ${text(r.customer_id)}`, `Enrolled ${text(r.enrolled_at)} · #${text(r.customer_campaign_id)}`], errors.enrollments));
+      detail.append(relatedSection("Campaign performance records", s.performance || [], (r) => [`Performance #${text(r.performanceid)}`, `Sales ${text(r.salesvolume)} · Revenue ${text(r.revenuegenerated)} · Conversion ${text(r.conversionrate)} · Responses ${text(r.totalresponses)}`], errors.performance));
     } else {
-      detail.append(relatedSection("Branch tasks", s.tasks, (r) => [r.task_name, `${text(r.status)} · ${text(r.priority)} · Due ${text(r.due_date)}`]));
-      detail.append(relatedSection("Branch transactions", s.transactions, (r) => [`${text(r.transaction_type)} · #${text(r.transaction_id)}`, `${text(r.transaction_date)} · ${text(r.transaction_status)} · ${text(r.amount)} ${text(r.currency_type, "")}`]));
+      detail.append(relatedSection("Branch tasks", s.tasks || [], (r) => [r.task_name, `${text(r.status)} · ${text(r.priority)} · Due ${text(r.due_date)}`], errors.tasks));
+      detail.append(relatedSection("Branch transactions", s.transactions || [], (r) => [`${text(r.transaction_type)} · #${text(r.transaction_id)}`, `${text(r.transaction_date)} · ${text(r.transaction_status)} · ${text(r.amount)} ${text(r.currency_type, "")}`], errors.transactions));
     }
   } catch (error) {
     if (version === state.detailVersion) pending.textContent = `Related records unavailable: ${text(error.message)}`;
@@ -239,17 +256,18 @@ function switchWorkflow(workflow, search = "") {
   state.selected = null;
   $("filters").reset();
   $("filter-search").value = search;
-  state.filters = search ? {q: search} : {};
+  state.filters = search ? {customer_id: search} : {};
   const config = configs[workflow];
   $("page-title").textContent = config.title;
   $("breadcrumb").textContent = config.title.toUpperCase();
   $("page-description").textContent = config.description;
   $("list-title").textContent = config.list;
-  $("list-description").textContent = "Select a record to investigate.";
+  $("list-description").textContent = "Select a row to investigate its details.";
   $("chart-title").textContent = config.chart;
+  $("secondary-chart-title").textContent = config.secondary;
   $("chart-description").textContent = workflow === "campaigns"
     ? "Counts of joined campaign-season rows, not distinct campaigns. A campaign may appear more than once."
-    : "Counts across all matching records.";
+    : workflow === "operations" ? "Dates show the eight most frequent operation dates, not a chronological trend." : "Counts reflect the selected workflow and filters, not CDV dashboard filters.";
   $("branch-filter").hidden = !config.branch;
   $("status-filter").hidden = !config.status;
   document.querySelectorAll(".nav-item").forEach((button) => {
@@ -268,13 +286,22 @@ async function load() {
   $("previous").disabled = true;
   $("next").disabled = true;
   notice("Loading matching records from the selected source…");
+  state.data = null;
+  state.selected = null;
+  $("records").replaceChildren(el("p", "empty", "Loading records…"));
+  $("detail").replaceChildren(el("p", "empty", "Loading record details…"));
+  $("record-count").textContent = "Loading";
+  $("page-label").textContent = "";
+  $("total-count").textContent = "Loading…";
+  for (const id of ["chart", "secondary-chart"]) $(id).replaceChildren(el("p", "chart-empty", "Loading summary…"));
   try {
     const data = await getJSON("/api/workflow", {workflow: state.workflow, page: state.page, sort: state.sort, direction: state.direction, ...state.filters});
     if (version !== state.listVersion) return;
     state.data = data;
     state.selected = null;
     $("source").textContent = data.source === "sample" ? "●  Sample data" : "●  AWC Trino";
-    notice(data.source === "sample" ? "Sample mode · Illustrative records, not data from your AWC environment." : "Read-only Trino data · Filters apply to this workspace, not the CDV dashboard.");
+    const sourceNotice = data.source === "sample" ? "Sample mode · Illustrative records, not data from your AWC environment." : "Read-only Trino data · Filters apply to this workspace, not the CDV dashboard.";
+    notice(state.filters.customer_id ? `${sourceNotice} Showing customer ID ${state.filters.customer_id}; clear filters to see all customers.` : sourceNotice);
     renderChart(data);
     renderList();
   } catch (error) {
@@ -283,6 +310,7 @@ async function load() {
     state.selected = null;
     $("source").textContent = "●  Data unavailable";
     $("chart").replaceChildren(el("p", "chart-empty", "Summary unavailable."));
+    $("secondary-chart").replaceChildren(el("p", "chart-empty", "Summary unavailable."));
     $("total-count").textContent = "—";
     notice(text(error.message, "Unable to load data. Check the server and retry."), true);
     renderList();
@@ -292,6 +320,14 @@ async function load() {
 }
 
 document.querySelectorAll(".nav-item").forEach((button) => button.addEventListener("click", () => switchWorkflow(button.dataset.workflow)));
+$("sidebar-toggle").addEventListener("click", () => {
+  const collapsed = document.querySelector(".shell").classList.toggle("sidebar-collapsed");
+  const button = $("sidebar-toggle");
+  button.setAttribute("aria-expanded", String(!collapsed));
+  button.setAttribute("aria-label", collapsed ? "Expand navigation" : "Collapse navigation");
+  button.title = collapsed ? "Expand navigation" : "Collapse navigation";
+  button.textContent = collapsed ? "›" : "‹";
+});
 $("filters").addEventListener("submit", (event) => {
   event.preventDefault();
   state.filters = Object.fromEntries([["q", $("filter-search").value.trim()], ["branch", $("filter-branch").value], ["status", $("filter-status").value.trim()], ["from", $("filter-from").value], ["to", $("filter-to").value]].filter(([, value]) => value));

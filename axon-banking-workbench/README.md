@@ -9,8 +9,8 @@ A read-only, local web app for exploring Project Axon banking data alongside Clo
 
    | Workflow | Main table(s) | Related details |
    | --- | --- | --- |
-   | Branch service | `core_banking_db.feedback`, `branch_management_db.branches` | `callcenter_data_s3.callcenter_interaction` |
-   | Customers | `core_banking_db.customer` | `core_banking_db.account`, `core_banking_db.feedback`, `callcenter_data_s3.callcenter_interaction` |
+   | Branch service | `core_banking_db.feedback`, `branch_management_db.branches` | `core_banking_db.customer`, `callcenter_data_s3.callcenter_interaction` |
+   | Customers | `core_banking_db.customer` | `core_banking_db.account`, `core_banking_db.transaction`, `core_banking_db.feedback`, `callcenter_data_s3.callcenter_interaction` |
    | Campaigns | `campaign_details.campaign_details`, `campaign_details.sales_seasonality` | `campaign_details.customer_campaign`, `campaign_details.campaign_performance` |
    | Branch operations | `branch_management_db.daily_operations`, `branch_management_db.branches` | `task_management_db.tasks`, `core_banking_db.transaction` |
 
@@ -79,15 +79,16 @@ Alternatively, set `AXON_DATA_SOURCE=sample` in `.env`. Sample mode needs the in
 
 ## Using Banking Analytics
 
-Choose a workflow, enter search and applicable branch ID, status and date filters, then select **Apply filters**. **Clear** resets them. Sort via table headings; select a row to inspect its details and related records; use Previous and Next to page through results. Filters change the displayed view only, not the underlying records. Refresh reloads from the selected source.
+Choose a workflow, enter search and applicable branch ID, status and date filters, then select **Apply filters**. **Clear** resets them. Sort via table headings; select a row to inspect its details and related records; use Previous and Next to page through results. Use the sidebar arrow to collapse or expand navigation. Filters change the displayed view only, not the underlying records. Refresh reloads from the selected source.
 
-Charts count all matching rows before pagination, displaying at most the eight largest categories. Tables show 25 rows per page and allow up to 401 pages; related sections show at most 25 records each. Search is a case-insensitive substring match on workflow-specific fields; status is an exact case-insensitive match. Dates apply to the workflow's main record date and branch filtering applies only where offered. Customer branch filtering matches accounts at that branch.
+Two charts per workflow count all matching rows before pagination, displaying at most the eight most frequent categories: feedback status/type, customer status/type, joined campaign-season rows by channel/season, and operation records by branch/date. Operation dates are ranked by frequency, not plotted as a time trend. Tables show 25 rows per page and allow up to 401 pages; related sections show at most 25 records each. Search is a case-insensitive substring match on workflow-specific fields; status is an exact case-insensitive match. Dates apply to the workflow's main record date and branch filtering applies only where offered. Customer branch filtering matches accounts at that branch. Selecting **Open customer** from a feedback record filters by the exact customer ID; use **Clear** to return to all customers.
 
 ## Data alignment and interpretation
 
-- Feedback uses the same feedback-to-branch join as CDV's `Feedback_dataset`. Campaigns use the same campaign-to-season inner join as CDV's `season_dataset`. See the [CDV dashboard export](https://github.com/cloudera/End2EndLabs/blob/main/Project-Axon/AWC/CDV/visuals_1792760060935_glue.json).
+- The CDV export includes feedback by type and customer counts by status; the workbench includes comparable categories but applies its own filters. Campaigns use the same campaign-to-season inner join as CDV's `season_dataset`. See the [CDV dashboard export](https://github.com/cloudera/End2EndLabs/blob/main/Project-Axon/AWC/CDV/visuals_1792760060935_glue.json).
+- Feedback and daily operations join branch IDs to a branch lookup grouped by ID. Every underlying feedback or operation row is retained, including repeated fact IDs. If a branch ID has conflicting names, it is shown as **Multiple branch names** with its ID rather than choosing an arbitrary name. This avoids multiplying fact rows when the source has multiple branch records per ID, so counts can differ from CDV's raw joins.
 - Campaign tables and charts count **joined campaign-season rows**, not distinct campaigns. Multiple matching season records may repeat a campaign. Season sales, revenue and retention describe the season, not the individual campaign; campaign performance records are shown separately.
-- Related calls, accounts, feedback, tasks and transactions are associated by customer, campaign or branch ID. They are contextual lookups, not necessarily a single case or the selected operation, and are not CDV dashboard filters.
+- Customer transactions match the customer's accounts using `account_number`; an `EXISTS` lookup prevents duplicate account rows from multiplying transaction rows. The source does not establish historical ownership or transfer counterparties, and shared/reused account numbers may link records to more than one customer. Branch transactions and tasks are associated by branch ID, not necessarily the date or specific selected operation. Calls, accounts, feedback and enrollments are contextual lookups, not CDV dashboard filters. A failed related section is shown as unavailable without hiding other sections.
 - The app does not share CDV filters, permissions, refresh state or all its aggregations, so totals need not match a filtered CDV view. Project Axon's existing pipeline uses a dummy data generator: live mode queries the configured pipeline's actual records, which may themselves be generated data.
 
 ## Troubleshooting and safety
@@ -98,6 +99,6 @@ Charts count all matching rows before pagination, displaying at most the eight l
 - **Empty or unexpected results:** verify pipeline ingestion and dates, clear filters and check that the CDV and app use the same catalog and source data. Campaign joins can produce repeated rows.
 - **Address already in use:** set `PORT` to a free local port and restart.
 
-The server binds to localhost and has no authentication or authorization of its own. It is a demo, not a production deployment: do not expose it or use it for sensitive data without appropriate authentication, authorization, privacy and deployment controls. Avoid logging or sharing records and credentials.
+The server binds to localhost and has no authentication or authorization of its own. Customer account numbers and transaction details are visible to anyone who can access the app. It is a demo, not a production deployment: do not expose it or use it for sensitive data without appropriate authentication, authorization, privacy and deployment controls. Avoid logging or sharing records and credentials.
 
 Run focused tests from this directory with `python3 -m unittest -v test_app.py`.

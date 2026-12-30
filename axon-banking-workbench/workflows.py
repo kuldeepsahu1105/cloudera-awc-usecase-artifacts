@@ -1,51 +1,65 @@
 """Read-only, parameterized queries for the workbench workflows."""
 
 from datetime import date
+import logging
 import os
 import auth
 
 PAGE_SIZE = 25
+LOG = logging.getLogger("axon-workbench")
+# A branch ID may have several names in Glue. Avoid multiplying fact rows or
+# choosing an arbitrary name when the source has conflicting branch records.
+BRANCH_LOOKUP = """(
+    SELECT branch_id, CASE
+        WHEN count(DISTINCT branch_name) = 1 THEN min(branch_name)
+        WHEN count(DISTINCT branch_name) > 1 THEN 'Multiple branch names'
+        ELSE NULL
+    END AS branch_name
+    FROM glue.branch_management_db.branches GROUP BY branch_id
+) b"""
 WORKFLOWS = {
     "service": {
-        "from": "glue.core_banking_db.feedback f LEFT JOIN glue.branch_management_db.branches b ON f.branch_id = b.branch_id",
+        "from": f"glue.core_banking_db.feedback f LEFT JOIN {BRANCH_LOOKUP} ON f.branch_id = b.branch_id",
         "select": "f.feedback_id, f.branch_id, b.branch_name, f.customer_id, f.feedback_type, f.feedback_rating, f.feedback_status, f.feedback_comment, f.feedback_date",
         "search": ["f.feedback_comment", "f.feedback_type", "b.branch_name", "f.customer_id", "f.feedback_id"],
-        "status": "f.feedback_status", "date": "f.feedback_date", "branch": "f.branch_id",
-        "category": "f.feedback_status", "id": "f.feedback_id",
-        "sort": {"date": "f.feedback_date", "branch": "b.branch_name", "type": "f.feedback_type", "status": "f.feedback_status"},
+        "status": "f.feedback_status", "date": "f.feedback_date", "branch": "f.branch_id", "branch_search": "f.branch_id",
+        "category": "f.feedback_status", "secondary": "f.feedback_type", "id": "f.feedback_id",
+        "sort": {"date": "f.feedback_date", "branch": "b.branch_name", "type": "f.feedback_type", "status": "f.feedback_status", "customer": "f.customer_id", "rating": "f.feedback_rating"},
     },
     "customers": {
         "from": "glue.core_banking_db.customer c",
         "select": "c.customer_id, c.first_name, c.last_name, c.customer_status, c.customer_type, c.kyc_status, c.city, c.created_at",
         "search": ["c.customer_id", "c.first_name", "c.last_name", "c.city"],
         "status": "c.customer_status", "date": "c.created_at", "branch_exists": "c.customer_id",
-        "category": "c.customer_status", "id": "c.customer_id",
-        "sort": {"date": "c.created_at", "name": "c.first_name", "status": "c.customer_status", "type": "c.customer_type"},
+        "category": "c.customer_status", "secondary": "c.customer_type", "id": "c.customer_id",
+        "sort": {"date": "c.created_at", "name": "c.first_name", "status": "c.customer_status", "type": "c.customer_type", "kyc": "c.kyc_status", "city": "c.city"},
     },
     "campaigns": {
         "from": "glue.campaign_details.campaign_details c INNER JOIN glue.campaign_details.sales_seasonality s ON c.seasonid = s.seasonid",
         "select": "c.campaignid, c.campaignname, c.channel, c.status, c.startdate, c.enddate, c.budget, c.seasonid, s.seasonname, s.salesvolume, s.revenuegenerated, s.customerretentionrate",
         "search": ["c.campaignid", "c.campaignname", "c.channel", "s.seasonname"],
         "status": "c.status", "date": "c.startdate",
-        "category": "c.channel", "id": "c.campaignid",
-        "sort": {"date": "c.startdate", "name": "c.campaignname", "channel": "c.channel", "status": "c.status"},
+        "category": "c.channel", "secondary": "s.seasonname", "id": "c.campaignid",
+        "sort": {"date": "c.startdate", "name": "c.campaignname", "channel": "c.channel", "status": "c.status", "season": "s.seasonname", "budget": "c.budget"},
     },
     "operations": {
-        "from": "glue.branch_management_db.daily_operations o LEFT JOIN glue.branch_management_db.branches b ON o.branch_id = b.branch_id",
+        "from": f"glue.branch_management_db.daily_operations o LEFT JOIN {BRANCH_LOOKUP} ON o.branch_id = b.branch_id",
         "select": "o.operation_id, o.branch_id, b.branch_name, o.operation_date, o.customers_served, o.transactions_processed, o.staff_count, o.operational_cost",
         "search": ["o.operation_id", "o.branch_id", "b.branch_name"],
-        "date": "o.operation_date", "branch": "o.branch_id",
-        "category": "b.branch_name", "id": "o.operation_id",
-        "sort": {"date": "o.operation_date", "branch": "b.branch_name", "customers": "o.customers_served", "transactions": "o.transactions_processed"},
+        "date": "o.operation_date", "branch": "o.branch_id", "branch_search": "o.branch_id",
+        "category": "concat(coalesce(b.branch_name, 'Branch'), ' · ID ', coalesce(cast(o.branch_id AS varchar), 'Unknown'))", "secondary": "o.operation_date", "id": "o.operation_id",
+        "sort": {"date": "o.operation_date", "branch": "b.branch_name", "customers": "o.customers_served", "transactions": "o.transactions_processed", "staff": "o.staff_count"},
     },
 }
 
 DETAILS = {
     "service": {
+        "customer": ("SELECT customer_id, first_name, last_name, customer_status, customer_type, kyc_status, city FROM glue.core_banking_db.customer WHERE customer_id = ? LIMIT 25", "customer_id"),
         "calls": ("SELECT interactionid, customerid, calltype, interactiondate, issueresolved, satisfactionrating FROM glue.callcenter_data_s3.callcenter_interaction WHERE customerid = ? ORDER BY interactiondate DESC LIMIT 25", "customer_id"),
     },
     "customers": {
-        "accounts": ("SELECT account_id, account_type, account_status, balance, currency_type, branch_id FROM glue.core_banking_db.account WHERE customer_id = ? ORDER BY account_id LIMIT 25", "customer_id"),
+        "accounts": ("SELECT account_id, account_number, account_type, account_status, balance, currency_type, branch_id FROM glue.core_banking_db.account WHERE customer_id = ? ORDER BY account_id LIMIT 25", "customer_id"),
+        "transactions": ('SELECT t.transaction_id, t.account_number, t.transaction_date, t.transaction_type, t.transaction_status, t.amount, t.currency_type, t.branch_id FROM glue.core_banking_db."transaction" t WHERE EXISTS (SELECT 1 FROM glue.core_banking_db.account a WHERE a.customer_id = ? AND a.account_number = t.account_number) ORDER BY t.transaction_date DESC, t.transaction_id LIMIT 25', "customer_id"),
         "feedback": ("SELECT feedback_id, branch_id, feedback_date, feedback_type, feedback_status, feedback_comment FROM glue.core_banking_db.feedback WHERE customer_id = ? ORDER BY feedback_date DESC LIMIT 25", "customer_id"),
         "calls": ("SELECT interactionid, customerid, calltype, interactiondate, issueresolved, satisfactionrating FROM glue.callcenter_data_s3.callcenter_interaction WHERE customerid = ? ORDER BY interactiondate DESC LIMIT 25", "customer_id"),
     },
@@ -65,6 +79,9 @@ def parse_filters(workflow, params):
         raise ValueError("Unknown workflow")
     spec = WORKFLOWS[workflow]
     filters = {name: params.get(name, "").strip() for name in ("q", "status", "branch", "from", "to")}
+    filters["customer_id"] = params.get("customer_id", "").strip()
+    if filters["customer_id"] and (workflow != "customers" or not filters["customer_id"].isdigit() or len(filters["customer_id"]) > 10 or int(filters["customer_id"]) > 2147483647):
+        raise ValueError("Invalid customer ID")
     if len(filters["q"]) > 120 or len(filters["status"]) > 120:
         raise ValueError("Search and status are limited to 120 characters")
     if filters["branch"] and (not filters["branch"].isdigit() or len(filters["branch"]) > 9):
@@ -100,11 +117,18 @@ def parse_filters(workflow, params):
 def where_clause(spec, filters):
     clauses, values = [], []
     if filters["q"]:
-        clauses.append("(" + " OR ".join(f"strpos(lower(coalesce(cast({column} AS varchar), '')), lower(?)) > 0" for column in spec["search"]) + ")")
+        search_clauses = [f"strpos(lower(coalesce(cast({column} AS varchar), '')), lower(?)) > 0" for column in spec["search"]]
         values.extend([filters["q"]] * len(spec["search"]))
+        if "branch_search" in spec:
+            search_clauses.append(f"EXISTS (SELECT 1 FROM glue.branch_management_db.branches bn WHERE bn.branch_id = {spec['branch_search']} AND strpos(lower(coalesce(bn.branch_name, '')), lower(?)) > 0)")
+            values.append(filters["q"])
+        clauses.append("(" + " OR ".join(search_clauses) + ")")
     if filters["status"]:
         clauses.append(f"lower(coalesce({spec['status']}, '')) = lower(?)")
         values.append(filters["status"])
+    if filters["customer_id"]:
+        clauses.append("c.customer_id = ?")
+        values.append(int(filters["customer_id"]))
     if filters["branch"]:
         if "branch" in spec:
             clauses.append(f"{spec['branch']} = ?")
@@ -135,6 +159,10 @@ def query(cursor, sql, values=()):
     return [dict(zip(names, row)) for row in cursor.fetchall()]
 
 
+def chart_query(cursor, spec, category, where, values):
+    return query(cursor, f"SELECT coalesce(cast({category} AS varchar), 'Unknown') AS label, count(*) AS value FROM {spec['from']}{where} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 8", values)
+
+
 def load_workflow(workflow, params):
     spec = WORKFLOWS[workflow]
     filters = parse_filters(workflow, params)
@@ -148,11 +176,12 @@ def load_workflow(workflow, params):
         cursor = conn.cursor()
         try:
             total = query(cursor, f"SELECT count(*) AS total FROM {spec['from']}{where}", values)[0]["total"]
-            chart = query(cursor, f"SELECT coalesce(cast({spec['category']} AS varchar), 'Unknown') AS label, count(*) AS value FROM {spec['from']}{where} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 8", values)
+            chart = chart_query(cursor, spec, spec["category"], where, values)
+            secondary_chart = chart_query(cursor, spec, spec["secondary"], where, values)
             order = spec["sort"][filters["sort"]]
             direction = filters["direction"].upper()
             rows = query(cursor, f"SELECT {spec['select']} FROM {spec['from']}{where} ORDER BY {order} {direction} NULLS LAST, {spec['id']} OFFSET {filters['page'] * PAGE_SIZE} LIMIT {PAGE_SIZE}", values)
-            return {"source": "trino", "rows": rows, "chart": chart, "total": total, "page": filters["page"], "page_size": PAGE_SIZE}
+            return {"source": "trino", "rows": rows, "chart": chart, "secondary_chart": secondary_chart, "total": total, "page": filters["page"], "page_size": PAGE_SIZE}
         finally:
             cursor.close()
     finally:
@@ -176,7 +205,14 @@ def load_details(workflow, params):
     try:
         cursor = conn.cursor()
         try:
-            return {"source": "trino", "sections": {name: query(cursor, sql, [record_id]) for name, (sql, _) in DETAILS[workflow].items()}}
+            sections, errors = {}, {}
+            for name, (sql, _) in DETAILS[workflow].items():
+                try:
+                    sections[name] = query(cursor, sql, [record_id])
+                except Exception:
+                    LOG.exception("Unable to load %s related records for %s", name, workflow)
+                    errors[name] = "Unavailable. Check server logs and table permissions."
+            return {"source": "trino", "sections": sections, "section_errors": errors}
         finally:
             cursor.close()
     finally:
@@ -199,6 +235,8 @@ def sample_workflow(workflow, filters):
     }
     status_key, date_key, branch_key = fields[workflow]
     def matches(row):
+        if filters["customer_id"] and str(row.get("customer_id")) != filters["customer_id"]:
+            return False
         if filters["q"] and not any(filters["q"].lower() in str(v).lower() for v in row.values() if v is not None):
             return False
         if filters["status"] and str(row.get(status_key, "")).lower() != filters["status"].lower():
@@ -209,31 +247,42 @@ def sample_workflow(workflow, filters):
         return (not filters["from"] or when >= filters["from"]) and (not filters["to"] or when <= filters["to"])
     filtered = [row for row in rows if matches(row)]
     sort_key = {
-        "service": {"date": "feedback_date", "branch": "branch_name", "type": "feedback_type", "status": "feedback_status"},
-        "customers": {"date": "created_at", "name": "first_name", "status": "customer_status", "type": "customer_type"},
-        "campaigns": {"date": "startdate", "name": "campaignname", "channel": "channel", "status": "status"},
-        "operations": {"date": "operation_date", "branch": "branch_name", "customers": "customers_served", "transactions": "transactions_processed"},
+        "service": {"date": "feedback_date", "branch": "branch_name", "type": "feedback_type", "status": "feedback_status", "customer": "customer_id", "rating": "feedback_rating"},
+        "customers": {"date": "created_at", "name": "first_name", "status": "customer_status", "type": "customer_type", "kyc": "kyc_status", "city": "city"},
+        "campaigns": {"date": "startdate", "name": "campaignname", "channel": "channel", "status": "status", "season": "seasonname", "budget": "budget"},
+        "operations": {"date": "operation_date", "branch": "branch_name", "customers": "customers_served", "transactions": "transactions_processed", "staff": "staff_count"},
     }[workflow][filters["sort"]]
     present = [row for row in filtered if row.get(sort_key) is not None]
     missing = [row for row in filtered if row.get(sort_key) is None]
     present.sort(key=lambda row: row[sort_key], reverse=filters["direction"] == "desc")
     filtered = present + missing
-    category = {"service": "feedback_status", "customers": "customer_status", "campaigns": "channel", "operations": "branch_name"}[workflow]
-    counts = {}
-    for row in filtered:
-        label = row.get(category) or "Unknown"
-        counts[label] = counts.get(label, 0) + 1
-    chart = [{"label": label, "value": value} for label, value in sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:8]]
+    categories = {
+        "service": ("feedback_status", "feedback_type"),
+        "customers": ("customer_status", "customer_type"),
+        "campaigns": ("channel", "seasonname"),
+        "operations": ("branch_name", "operation_date"),
+    }
+    def counts_for(category):
+        counts = {}
+        for row in filtered:
+            label = (f"{row.get('branch_name') or 'Branch'} · ID {row.get('branch_id') if row.get('branch_id') is not None else 'Unknown'}"
+                     if workflow == "operations" and category == "branch_name"
+                     else str(row.get(category) if row.get(category) is not None else "Unknown"))
+            counts[label] = counts.get(label, 0) + 1
+        return [{"label": label, "value": value} for label, value in sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:8]]
+    chart, secondary_chart = (counts_for(category) for category in categories[workflow])
     start = filters["page"] * PAGE_SIZE
-    return {"source": "sample", "rows": filtered[start:start + PAGE_SIZE], "chart": chart, "total": len(filtered), "page": filters["page"], "page_size": PAGE_SIZE}
+    return {"source": "sample", "rows": filtered[start:start + PAGE_SIZE], "chart": chart, "secondary_chart": secondary_chart, "total": len(filtered), "page": filters["page"], "page_size": PAGE_SIZE}
 
 
 def sample_details(workflow, record_id):
     from app import SAMPLE
     if workflow == "service":
-        return {"calls": [call for call in SAMPLE["calls"] if call["customerid"] == record_id]}
+        return {"customer": [{"customer_id": 1008, "first_name": "Avery", "last_name": "Patel", "customer_status": "Active", "customer_type": "Individual", "kyc_status": "Verified", "city": "Harbor Point"}] if record_id == 1008 else [],
+                "calls": [call for call in SAMPLE["calls"] if call["customerid"] == record_id]}
     if workflow == "customers":
-        return {"accounts": [{"account_id": 5001, "account_type": "Savings", "account_status": "Active", "balance": 500, "currency_type": "USD", "branch_id": 12}] if record_id == 1008 else [],
+        return {"accounts": [{"account_id": 5001, "account_number": 73001, "account_type": "Savings", "account_status": "Active", "balance": 500, "currency_type": "USD", "branch_id": 12}] if record_id == 1008 else [],
+                "transactions": [{"transaction_id": 2001, "account_number": 73001, "transaction_date": "2026-11-18", "transaction_type": "Deposit", "transaction_status": "Completed", "amount": 125, "currency_type": "USD", "branch_id": 12}] if record_id == 1008 else [],
                 "feedback": [row for row in SAMPLE["feedback"] if row["customer_id"] == record_id],
                 "calls": [call for call in SAMPLE["calls"] if call["customerid"] == record_id]}
     if workflow == "campaigns":
