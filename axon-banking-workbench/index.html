@@ -11,24 +11,24 @@
   <a class="skip-link" href="#main-content">Skip to content</a>
   <header class="topbar">
     <a class="brand" href="/" aria-label="Banking Analytics home"><span class="brand-mark">A</span><span>AXON <small> / BANKING ANALYTICS</small></span></a>
-    <span class="topbar-title">Banking Analytics</span>
+    <span class="topbar-title">Read-only banking workspace</span>
     <span id="source" class="source" aria-live="polite">Connecting…</span>
   </header>
   <div class="shell">
     <aside class="sidebar">
-      <div class="sidebar-heading"><span class="sidebar-label">WORKSPACE</span><button id="sidebar-toggle" class="sidebar-toggle" type="button" aria-expanded="true" aria-controls="workflow-nav" aria-label="Collapse navigation" title="Collapse navigation">‹</button></div>
+      <div class="sidebar-heading"><span class="sidebar-label">Banking workspace</span><button id="sidebar-toggle" class="sidebar-toggle" type="button" aria-expanded="true" aria-controls="workflow-nav" aria-label="Collapse navigation" title="Collapse navigation">‹</button></div>
       <nav id="workflow-nav" aria-label="Workflows">
-        <button class="nav-item active" data-workflow="service" aria-label="Branch service" aria-current="page"><span class="nav-icon">◫</span><span class="nav-label">Branch service</span><span class="arrow">↗</span></button>
-        <button class="nav-item" data-workflow="customers" aria-label="Customers"><span class="nav-icon">◉</span><span class="nav-label">Customers</span><span class="arrow">↗</span></button>
-        <button class="nav-item" data-workflow="transactions" aria-label="Transactions"><span class="nav-icon">⇄</span><span class="nav-label">Transactions</span><span class="arrow">↗</span></button>
-        <button class="nav-item" data-workflow="campaigns" aria-label="Campaigns"><span class="nav-icon">◈</span><span class="nav-label">Campaigns</span><span class="arrow">↗</span></button>
-        <button class="nav-item" data-workflow="operations" aria-label="Branch operations"><span class="nav-icon">▤</span><span class="nav-label">Branch operations</span><span class="arrow">↗</span></button>
+        <button class="nav-item active" data-workflow="service" aria-label="Branch service" aria-current="page"><span class="nav-icon">◫</span><span class="nav-label">Branch service<small class="nav-description">Feedback &amp; interactions</small></span></button>
+        <button class="nav-item" data-workflow="customers" aria-label="Customers"><span class="nav-icon">◉</span><span class="nav-label">Customers<small class="nav-description">Accounts &amp; customer context</small></span></button>
+        <button class="nav-item" data-workflow="transactions" aria-label="Transactions"><span class="nav-icon">⇄</span><span class="nav-label">Transactions<small class="nav-description">Recorded account activity</small></span></button>
+        <button class="nav-item" data-workflow="campaigns" aria-label="Campaigns"><span class="nav-icon">◈</span><span class="nav-label">Campaigns<small class="nav-description">Campaign &amp; seasonal context</small></span></button>
+        <button class="nav-item" data-workflow="operations" aria-label="Branch operations"><span class="nav-icon">▤</span><span class="nav-label">Branch operations<small class="nav-description">Daily records &amp; branch tasks</small></span></button>
       </nav>
       <div class="sidebar-bottom"><span class="sidebar-dot"></span><span>Read-only workspace<br><small>Powered by Project Axon</small></span></div>
     </aside>
     <main id="main-content" tabindex="-1">
       <div class="page-heading">
-        <div><div class="breadcrumb">WORKSPACE <span>/</span> <span id="breadcrumb">BRANCH SERVICE</span></div><h1 id="page-title">Branch service</h1><p id="page-description">Follow customer feedback and find related call-center interactions.</p></div>
+        <div><h1 id="page-title">Branch service</h1><p id="page-description">Follow customer feedback and find related call-center interactions.</p></div>
         <button id="refresh" class="refresh" type="button"><span aria-hidden="true">↻</span> Refresh data</button>
       </div>
       <div class="source-switch" role="group" aria-label="Data source">
@@ -49,6 +49,12 @@
       </form>
       <section class="summary" aria-label="Filtered data summaries">
         <div class="summary-header"><div><h2>Explore the distribution</h2><p>All matching records before pagination · up to eight categories per chart</p></div><strong id="total-count">—</strong></div>
+        <div class="visual-controls" role="group" aria-label="Chart presentation">
+          <label>Share <select id="share-view"><option value="donut">Donut</option><option value="pie">Pie</option></select></label>
+          <label>Categories <select id="category-view"><option value="bar">Horizontal bars</option><option value="column">Columns</option></select></label>
+          <label>Activity <select id="activity-view"><option value="line">Line</option><option value="area">Area</option></select></label>
+          <label>Comparison <select id="comparison-view"><option value="heatmap">Heatmap</option><option value="table">Count table</option></select></label>
+        </div>
         <div class="summary-grid">
           <div class="chart-panel"><div class="chart-heading"><h3 id="chart-title">Feedback by status</h3><details class="inline-help"><summary aria-label="About the first chart">?</summary><div class="help-popover">Counts use matching rows before pagination and show up to eight categories. Percentages use only the categories shown, not omitted categories.</div></details></div><div id="chart" class="chart" aria-live="polite"></div></div>
           <div class="chart-panel"><div class="chart-heading"><h3 id="secondary-chart-title">Feedback by type</h3><details class="inline-help"><summary aria-label="About the second chart">?</summary><div class="help-popover">Counts use all matching rows before pagination and show up to eight categories. The bar length is relative to the largest shown count.</div></details></div><div id="secondary-chart" class="chart" aria-live="polite"></div></div>

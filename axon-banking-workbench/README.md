@@ -88,6 +88,12 @@ The donut chart's percentages are shares of the displayed categories only. When 
 
 The activity line shows counts for the latest 14 valid record dates with matches, before pagination. It does not infer zeroes for missing dates. The heatmap compares the categories displayed in the two distribution charts, so categories outside those top-eight lists are omitted. These are counts of workflow rows, not financial totals, and separate queries can observe changes at different times. If either additional visualization cannot be queried, it displays an error without replacing live data with sample data.
 
+Returning to a recently visited menu reuses successful results for up to 60 seconds, including related records. The in-memory browser cache separates data sources, workflows, filters, sorting and pages and holds at most 40 requests; it is discarded on page reload and never saved in browser storage. The notice shows the fetch time. **Refresh data** invalidates the current workflow's list and related-record results for the selected source and fetches again. Failed or partially unavailable responses are not retained.
+
+Chart presentation controls switch between donut/pie, horizontal bars/columns, line/area and heatmap/count-table views without querying again. They display the same counts and retain textual values; changing a presentation does not change filters or data semantics. The desktop header and collapsible navigation stay visible while you scroll, while mobile navigation remains compact.
+
+The green **Connected · Live Trino** indicator appears only after a fresh successful live query. Reused results show **Live snapshot · Trino**, rather than claiming a new connectivity check. Sample mode, loading and failure states are labeled separately.
+
 ## Data alignment and interpretation
 
 - The CDV export includes feedback by type and customer counts by status; the workbench includes comparable categories but applies its own filters. Campaigns use the same campaign-to-season inner join as CDV's `season_dataset`. See the [CDV dashboard export](https://github.com/cloudera/End2EndLabs/blob/main/Project-Axon/AWC/CDV/visuals_1792760060935_glue.json).
@@ -106,4 +112,4 @@ The activity line shows counts for the latest 14 valid record dates with matches
 
 The server binds to localhost and has no authentication or authorization of its own. Customer account numbers and transaction details are visible to anyone who can access the app. It is a demo, not a production deployment: do not expose it or use it for sensitive data without appropriate authentication, authorization, privacy and deployment controls. Avoid logging or sharing records and credentials.
 
-Run focused tests from this directory with `python3 -m unittest -v test_app.py`.
+Run focused tests from this directory with `python3 -m unittest -v test_app.py` and `node --test test_app.js`. Check JavaScript syntax with `node --check app.js`.

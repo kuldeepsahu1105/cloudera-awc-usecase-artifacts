@@ -15,6 +15,9 @@ const columns = {
   operations: [{key: "branch", title: "Branch", value: (r) => branchLabel(r)}, {key: "customers", title: "Customers served", field: "customers_served"}, {key: "transactions", title: "Transactions processed", field: "transactions_processed"}, {key: "staff", title: "Staff", field: "staff_count"}, {key: "date", title: "Date", field: "operation_date"}],
 };
 const state = {workflow: "service", source: document.body.dataset.defaultSource, data: null, selected: null, filters: {}, page: 0, sort: "date", direction: "desc", listVersion: 0, detailVersion: 0};
+const requestCache = new Map();
+const CACHE_TTL = 60_000;
+const CACHE_LIMIT = 40;
 const $ = (id) => document.getElementById(id);
 const text = (value, fallback = "Not available") => value === null || value === undefined || value === "" ? fallback : String(value);
 const branchLabel = (row) => row.branch_name ? `${row.branch_name} · ID ${text(row.branch_id)}` : `Branch ID ${text(row.branch_id)}`;
@@ -48,10 +51,39 @@ const notice = (message, error = false) => {
 };
 
 async function getJSON(path, params) {
-  const response = await fetch(`${path}?${new URLSearchParams(params)}`, {cache: "no-store"});
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload.error || "Unable to load data.");
-  return payload;
+  const query = new URLSearchParams(params);
+  query.sort();
+  const key = `${path}?${query}`;
+  const cached = requestCache.get(key);
+  if (cached && cached.expires > Date.now()) {
+    return cached.expires === Infinity ? cached.promise : {...await cached.promise, reused: true};
+  }
+  const entry = {path, params: {...params}, expires: Infinity};
+  requestCache.set(key, entry);
+  while (requestCache.size > CACHE_LIMIT) requestCache.delete(requestCache.keys().next().value);
+  entry.promise = (async () => {
+    try {
+      const response = await fetch(key, {cache: "no-store"});
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "Unable to load data.");
+      const fetchedAt = Date.now();
+      entry.expires = fetchedAt + CACHE_TTL;
+      if (Object.keys(payload.analytics_errors || {}).length || Object.keys(payload.section_errors || {}).length) {
+        if (requestCache.get(key) === entry) requestCache.delete(key);
+      }
+      return {...payload, fetchedAt};
+    } catch (error) {
+      if (requestCache.get(key) === entry) requestCache.delete(key);
+      throw error;
+    }
+  })();
+  return entry.promise;
+}
+
+function invalidateWorkflowCache() {
+  for (const [key, entry] of requestCache) {
+    if (entry.params.workflow === state.workflow && entry.params.source === state.source) requestCache.delete(key);
+  }
 }
 
 function renderChart(data) {
@@ -71,7 +103,7 @@ function renderChart(data) {
         continue;
       }
       const layout = el("div", "donut-layout");
-      const donut = el("div", "donut");
+      const donut = el("div", $("share-view").value === "pie" ? "donut pie" : "donut");
       donut.setAttribute("aria-hidden", "true");
       let position = 0;
       const stops = items.map((item, index) => {
@@ -95,11 +127,14 @@ function renderChart(data) {
       continue;
     }
     const max = Math.max(...items.map((item) => item.value), 1);
+    const vertical = $("category-view").value === "column";
+    chart.classList.toggle("column-chart", vertical);
     for (const item of items) {
       const row = el("div", "bar-row");
       const track = el("div", "bar-track");
       const fill = el("div", "bar-fill");
-      fill.style.width = `${100 * item.value / max}%`;
+      if (vertical) fill.style.height = `${100 * item.value / max}%`;
+      else fill.style.width = `${100 * item.value / max}%`;
       track.append(fill);
       const label = el("span", "bar-label", item.label);
       label.title = text(item.label);
@@ -129,6 +164,12 @@ function renderAnalytics(data) {
     svg.setAttribute("class", "trend-svg");
     svg.setAttribute("aria-hidden", "true");
     const coords = points.map((point, index) => [range ? 12 + 376 * (dates[index] - dates[0]) / range : 200, 112 - 96 * point.value / max]);
+    if ($("activity-view").value === "area" && coords.length > 1) {
+      const area = document.createElementNS(svg.namespaceURI, "polygon");
+      area.setAttribute("points", `${coords[0][0]},112 ${coords.map(([x, y]) => `${x},${y}`).join(" ")} ${coords[coords.length - 1][0]},112`);
+      area.setAttribute("class", "trend-area");
+      svg.append(area);
+    }
     const polyline = document.createElementNS(svg.namespaceURI, "polyline");
     polyline.setAttribute("points", coords.map(([x, y]) => `${x},${y}`).join(" "));
     polyline.setAttribute("class", "trend-line");
@@ -158,7 +199,7 @@ function renderAnalytics(data) {
     scroll.tabIndex = 0;
     scroll.setAttribute("role", "region");
     scroll.setAttribute("aria-label", "Category comparison; scroll to see all columns");
-    const table = el("table", "heatmap-table");
+    const table = el("table", $("comparison-view").value === "table" ? "heatmap-table plain-counts" : "heatmap-table");
     const head = el("thead", "");
     const heading = el("tr", "");
     heading.append(el("th", "", "Category"));
@@ -373,17 +414,17 @@ async function renderDetail(row) {
 }
 
 function switchWorkflow(workflow, search = "") {
+  if (workflow === state.workflow && !search && state.data) return;
   state.workflow = workflow;
   state.page = 0;
   state.sort = "date";
   state.direction = "desc";
   state.selected = null;
-  $("filters").reset();
+  for (const id of ["filter-search", "filter-branch", "filter-status", "filter-from", "filter-to"]) $(id).value = "";
   $("filter-search").value = search;
   state.filters = search ? {customer_id: search} : {};
   const config = configs[workflow];
   $("page-title").textContent = config.title;
-  $("breadcrumb").textContent = config.title.toUpperCase();
   $("page-description").textContent = config.description;
   $("filter-search").placeholder = config.search;
   $("list-title").textContent = config.list;
@@ -411,6 +452,7 @@ async function load() {
   $("previous").disabled = true;
   $("next").disabled = true;
   notice("Loading matching records from the selected source…");
+  $("source").className = "source";
   $("source").textContent = state.source === "sample" ? "●  Loading sample data" : "●  Connecting to Trino";
   state.data = null;
   state.selected = null;
@@ -429,15 +471,18 @@ async function load() {
     updateSourceButtons();
     state.data = data;
     state.selected = null;
-    $("source").textContent = data.source === "sample" ? "●  Sample data" : "●  AWC Trino";
+    $("source").className = `source ${data.source === "sample" ? "sample" : data.reused ? "snapshot" : "connected"}`;
+    $("source").textContent = data.source === "sample" ? "●  Sample demo" : data.reused ? "●  Live snapshot · Trino" : "●  Connected · Live Trino";
     const sourceNotice = data.source === "sample" ? "Sample mode · Illustrative records, not data from your AWC environment." : "Read-only Trino data · Filters apply to this workspace, not the CDV dashboard.";
-    notice(state.filters.customer_id ? `${sourceNotice} Showing customer ID ${state.filters.customer_id}; clear filters to see all customers.` : sourceNotice);
+    const freshness = ` Fetched ${new Date(data.fetchedAt).toLocaleTimeString()}. Reused for up to 60 seconds; Refresh data fetches again.`;
+    notice((state.filters.customer_id ? `${sourceNotice} Showing customer ID ${state.filters.customer_id}; clear filters to see all customers.` : sourceNotice) + freshness);
     renderChart(data);
     renderList();
   } catch (error) {
     if (version !== state.listVersion) return;
     state.data = null;
     state.selected = null;
+    $("source").className = "source disconnected";
     $("source").textContent = "●  Data unavailable";
     for (const id of ["chart", "secondary-chart", "trend-chart", "heatmap-chart"]) $(id).replaceChildren(el("p", "chart-empty", "Summary unavailable."));
     $("total-count").textContent = "—";
@@ -481,5 +526,11 @@ $("filters").addEventListener("submit", (event) => {
 $("filters").addEventListener("reset", () => { state.filters = {}; state.page = 0; load(); });
 $("previous").addEventListener("click", () => { if (state.page > 0) { state.page--; load(); } });
 $("next").addEventListener("click", () => { state.page++; load(); });
-$("refresh").addEventListener("click", load);
+$("refresh").addEventListener("click", () => {
+  invalidateWorkflowCache();
+  load();
+});
+for (const id of ["share-view", "category-view", "activity-view", "comparison-view"]) {
+  $(id).addEventListener("change", () => { if (state.data) renderChart(state.data); });
+}
 switchWorkflow("service");
