@@ -86,6 +86,8 @@ Two charts per workflow count all matching rows before pagination, displaying at
 
 The donut chart's percentages are shares of the displayed categories only. When more than eight categories exist, omitted categories are not part of that percentage denominator; the matching-record count still reflects all matches.
 
+The activity line shows counts for the latest 14 valid record dates with matches, before pagination. It does not infer zeroes for missing dates. The heatmap compares the categories displayed in the two distribution charts, so categories outside those top-eight lists are omitted. These are counts of workflow rows, not financial totals, and separate queries can observe changes at different times. If either additional visualization cannot be queried, it displays an error without replacing live data with sample data.
+
 ## Data alignment and interpretation
 
 - The CDV export includes feedback by type and customer counts by status; the workbench includes comparable categories but applies its own filters. Campaigns use the same campaign-to-season inner join as CDV's `season_dataset`. See the [CDV dashboard export](https://github.com/cloudera/End2EndLabs/blob/main/Project-Axon/AWC/CDV/visuals_1792760060935_glue.json).

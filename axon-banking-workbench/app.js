@@ -107,6 +107,86 @@ function renderChart(data) {
       chart.append(row);
     }
   }
+  renderAnalytics(data);
+}
+
+function renderAnalytics(data) {
+  const analytics = data.analytics || {};
+  const errors = data.analytics_errors || {};
+  const trend = $("trend-chart");
+  trend.replaceChildren();
+  if (errors.trend) {
+    trend.append(el("p", "chart-empty", errors.trend));
+  } else if (!analytics.trend || !analytics.trend.length) {
+    trend.append(el("p", "chart-empty", "No valid record dates match these filters."));
+  } else {
+    const points = analytics.trend;
+    const max = Math.max(...points.map((point) => point.value), 1);
+    const dates = points.map((point) => Date.parse(`${point.day}T00:00:00Z`));
+    const range = dates[dates.length - 1] - dates[0];
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 400 130");
+    svg.setAttribute("class", "trend-svg");
+    svg.setAttribute("aria-hidden", "true");
+    const coords = points.map((point, index) => [range ? 12 + 376 * (dates[index] - dates[0]) / range : 200, 112 - 96 * point.value / max]);
+    const polyline = document.createElementNS(svg.namespaceURI, "polyline");
+    polyline.setAttribute("points", coords.map(([x, y]) => `${x},${y}`).join(" "));
+    polyline.setAttribute("class", "trend-line");
+    svg.append(polyline);
+    for (const [x, y] of coords) {
+      const circle = document.createElementNS(svg.namespaceURI, "circle");
+      circle.setAttribute("cx", x);
+      circle.setAttribute("cy", y);
+      circle.setAttribute("r", "4");
+      circle.setAttribute("class", "trend-point");
+      svg.append(circle);
+    }
+    const labels = el("div", "trend-values");
+    for (const point of points) labels.append(el("span", "", `${point.day}: ${point.value.toLocaleString()}`));
+    trend.append(svg, labels, el("p", "chart-footnote", "Latest 14 dates with records; dates without records are not shown."));
+  }
+  const heatmap = $("heatmap-chart");
+  heatmap.replaceChildren();
+  if (errors.heatmap) {
+    heatmap.append(el("p", "chart-empty", errors.heatmap));
+  } else if (!analytics.heatmap || !analytics.heatmap.length) {
+    heatmap.append(el("p", "chart-empty", "No category combinations match these filters."));
+  } else {
+    const max = Math.max(...analytics.heatmap.map((cell) => cell.value), 1);
+    const lookup = new Map(analytics.heatmap.map((cell) => [JSON.stringify([cell.category, cell.series]), cell.value]));
+    const scroll = el("div", "heatmap-scroll");
+    scroll.tabIndex = 0;
+    scroll.setAttribute("role", "region");
+    scroll.setAttribute("aria-label", "Category comparison; scroll to see all columns");
+    const table = el("table", "heatmap-table");
+    const head = el("thead", "");
+    const heading = el("tr", "");
+    heading.append(el("th", "", "Category"));
+    for (const item of data.secondary_chart) {
+      const th = el("th", "", item.label);
+      th.scope = "col";
+      heading.append(th);
+    }
+    head.append(heading);
+    const body = el("tbody", "");
+    for (const item of data.chart) {
+      const row = el("tr", "");
+      const th = el("th", "", item.label);
+      th.scope = "row";
+      row.append(th);
+      for (const series of data.secondary_chart) {
+        const value = lookup.get(JSON.stringify([item.label, series.label])) || 0;
+        const cell = el("td", "heatmap-cell", value.toLocaleString());
+        cell.style.backgroundColor = `rgba(8, 119, 88, ${0.08 + 0.72 * value / max})`;
+        if (value / max > 0.55) cell.classList.add("heatmap-dark");
+        row.append(cell);
+      }
+      body.append(row);
+    }
+    table.append(head, body);
+    scroll.append(table);
+    heatmap.append(scroll, el("p", "chart-footnote", "Counts for displayed categories only. Scroll to see all columns."));
+  }
 }
 
 function labelRecord(row) {
@@ -339,7 +419,7 @@ async function load() {
   $("record-count").textContent = "Loading";
   $("page-label").textContent = "";
   $("total-count").textContent = "Loading…";
-  for (const id of ["chart", "secondary-chart"]) $(id).replaceChildren(el("p", "chart-empty", "Loading summary…"));
+  for (const id of ["chart", "secondary-chart", "trend-chart", "heatmap-chart"]) $(id).replaceChildren(el("p", "chart-empty", "Loading summary…"));
   try {
     const params = {workflow: state.workflow, page: state.page, sort: state.sort, direction: state.direction, ...state.filters};
     if (state.source) params.source = state.source;
@@ -359,8 +439,7 @@ async function load() {
     state.data = null;
     state.selected = null;
     $("source").textContent = "●  Data unavailable";
-    $("chart").replaceChildren(el("p", "chart-empty", "Summary unavailable."));
-    $("secondary-chart").replaceChildren(el("p", "chart-empty", "Summary unavailable."));
+    for (const id of ["chart", "secondary-chart", "trend-chart", "heatmap-chart"]) $(id).replaceChildren(el("p", "chart-empty", "Summary unavailable."));
     $("total-count").textContent = "—";
     notice(text(error.message, "Unable to load data. Check the server and retry."), true);
     renderList();

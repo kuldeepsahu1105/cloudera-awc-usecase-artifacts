@@ -174,6 +174,24 @@ def chart_query(cursor, spec, category, where, values):
     return query(cursor, f"SELECT coalesce(cast({category} AS varchar), 'Unknown') AS label, count(*) AS value FROM {spec['from']}{where} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 8", values)
 
 
+def trend_query(cursor, spec, where, values):
+    day = f"try_cast(substr(cast({spec['date']} AS varchar), 1, 10) AS date)"
+    rows = query(cursor, f"SELECT {day} AS day, count(*) AS value FROM {spec['from']}{where} GROUP BY 1 HAVING {day} IS NOT NULL ORDER BY 1 DESC LIMIT 14", values)
+    return list(reversed(rows))
+
+
+def heatmap_query(cursor, spec, where, values, chart, secondary_chart):
+    if not chart or not secondary_chart:
+        return []
+    primary = f"coalesce(cast({spec['category']} AS varchar), 'Unknown')"
+    secondary = f"coalesce(cast({spec['secondary']} AS varchar), 'Unknown')"
+    first = [item["label"] for item in chart]
+    second = [item["label"] for item in secondary_chart]
+    where += " AND " if where else " WHERE "
+    where += f"{primary} IN ({', '.join('?' for _ in first)}) AND {secondary} IN ({', '.join('?' for _ in second)})"
+    return query(cursor, f"SELECT {primary} AS category, {secondary} AS series, count(*) AS value FROM {spec['from']}{where} GROUP BY 1, 2", [*values, *first, *second])
+
+
 def data_source(params):
     source = params.get("source") or os.environ.get("AXON_DATA_SOURCE", "trino")
     source = source.lower()
@@ -195,10 +213,20 @@ def load_workflow(workflow, params):
             total = query(cursor, f"SELECT count(*) AS total FROM {spec['from']}{where}", values)[0]["total"]
             chart = chart_query(cursor, spec, spec["category"], where, values)
             secondary_chart = chart_query(cursor, spec, spec["secondary"], where, values)
+            analytics, analytics_errors = {}, {}
+            for name, get_data in (
+                ("trend", lambda: trend_query(cursor, spec, where, values)),
+                ("heatmap", lambda: heatmap_query(cursor, spec, where, values, chart, secondary_chart)),
+            ):
+                try:
+                    analytics[name] = get_data()
+                except Exception:
+                    LOG.exception("Unable to load %s for %s", name, workflow)
+                    analytics_errors[name] = "Unavailable. Check server logs and table permissions."
             order = spec["sort"][filters["sort"]]
             direction = filters["direction"].upper()
             rows = query(cursor, f"SELECT {spec['select']} FROM {spec['from']}{where} ORDER BY {order} {direction} NULLS LAST, {spec['id']} OFFSET {filters['page'] * PAGE_SIZE} LIMIT {PAGE_SIZE}", values)
-            return {"source": "trino", "rows": rows, "chart": chart, "secondary_chart": secondary_chart, "total": total, "page": filters["page"], "page_size": PAGE_SIZE}
+            return {"source": "trino", "rows": rows, "chart": chart, "secondary_chart": secondary_chart, "analytics": analytics, "analytics_errors": analytics_errors, "total": total, "page": filters["page"], "page_size": PAGE_SIZE}
         finally:
             cursor.close()
     finally:
@@ -296,8 +324,30 @@ def sample_workflow(workflow, filters):
             counts[label] = counts.get(label, 0) + 1
         return [{"label": label, "value": value} for label, value in sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:8]]
     chart, secondary_chart = (counts_for(category) for category in categories[workflow])
+    days = {}
+    matrix = {}
+    for row in filtered:
+        raw_day = str(row.get(date_key) or "")[:10]
+        try:
+            day = date.fromisoformat(raw_day).isoformat()
+        except ValueError:
+            day = None
+        if day:
+            days[day] = days.get(day, 0) + 1
+        category, secondary = categories[workflow]
+        label = (f"{row.get('branch_name') or 'Branch'} · ID {row.get('branch_id') if row.get('branch_id') is not None else 'Unknown'}"
+                 if workflow == "operations" and category == "branch_name"
+                 else str(row.get(category) if row.get(category) is not None else "Unknown"))
+        series = str(row.get(secondary) if row.get(secondary) is not None else "Unknown")
+        matrix[(label, series)] = matrix.get((label, series), 0) + 1
+    labels = {item["label"] for item in chart}
+    series_labels = {item["label"] for item in secondary_chart}
+    analytics = {
+        "trend": [{"day": day, "value": days[day]} for day in sorted(days)[-14:]],
+        "heatmap": [{"category": category, "series": series, "value": value} for (category, series), value in matrix.items() if category in labels and series in series_labels],
+    }
     start = filters["page"] * PAGE_SIZE
-    return {"source": "sample", "rows": filtered[start:start + PAGE_SIZE], "chart": chart, "secondary_chart": secondary_chart, "total": len(filtered), "page": filters["page"], "page_size": PAGE_SIZE}
+    return {"source": "sample", "rows": filtered[start:start + PAGE_SIZE], "chart": chart, "secondary_chart": secondary_chart, "analytics": analytics, "analytics_errors": {}, "total": len(filtered), "page": filters["page"], "page_size": PAGE_SIZE}
 
 
 def sample_details(workflow, record_id):

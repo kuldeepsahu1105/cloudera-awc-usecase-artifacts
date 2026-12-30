@@ -53,6 +53,10 @@
           <div class="chart-panel"><div class="chart-heading"><h3 id="chart-title">Feedback by status</h3><details class="inline-help"><summary aria-label="About the first chart">?</summary><div class="help-popover">Counts use matching rows before pagination and show up to eight categories. Percentages use only the categories shown, not omitted categories.</div></details></div><div id="chart" class="chart" aria-live="polite"></div></div>
           <div class="chart-panel"><div class="chart-heading"><h3 id="secondary-chart-title">Feedback by type</h3><details class="inline-help"><summary aria-label="About the second chart">?</summary><div class="help-popover">Counts use all matching rows before pagination and show up to eight categories. The bar length is relative to the largest shown count.</div></details></div><div id="secondary-chart" class="chart" aria-live="polite"></div></div>
         </div>
+        <div class="summary-grid analytics-grid">
+          <div class="chart-panel"><div class="chart-heading"><h3>Recorded activity over time</h3><details class="inline-help"><summary aria-label="About the activity trend">?</summary><div class="help-popover">Counts use the workflow's record date, before pagination. The latest 14 dates with records are shown; missing dates are not inferred as zero.</div></details></div><div id="trend-chart" class="analytics-content" aria-live="polite"></div></div>
+          <div class="chart-panel"><div class="chart-heading"><h3>Category comparison</h3><details class="inline-help"><summary aria-label="About the category heatmap">?</summary><div class="help-popover">Counts compare the categories displayed in the two charts above. Darker cells have more records; other categories are omitted.</div></details></div><div id="heatmap-chart" class="analytics-content" aria-live="polite"></div></div>
+        </div>
         <p id="chart-description" class="summary-note"></p>
       </section>
       <section class="workspace" aria-label="Record investigation">

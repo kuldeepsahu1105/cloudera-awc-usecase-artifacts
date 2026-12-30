@@ -115,9 +115,22 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(data["total"], 1)
         self.assertEqual(data["chart"], [{"label": "Open", "value": 1}])
         self.assertEqual(data["secondary_chart"], [{"label": "Service", "value": 1}])
+        self.assertEqual(data["analytics"]["trend"], [{"day": "2026-11-18", "value": 1}])
+        self.assertEqual(data["analytics"]["heatmap"], [{"category": "Open", "series": "Service", "value": 1}])
         self.assertEqual(data["rows"][0]["feedback_id"], 1041)
         self.assertEqual(later_page["rows"], [])
         self.assertEqual(later_page["total"], 1)
+
+    def test_activity_trend_limits_dates_and_omits_invalid_values(self):
+        rows = [{"feedback_date": f"2026-11-{day:02}", "feedback_status": "Open", "feedback_type": "Service"} for day in range(1, 17)]
+        rows.extend([{"feedback_date": "invalid", "feedback_status": "Open", "feedback_type": "Service"}, {"feedback_date": "2026-11-16", "feedback_status": "Open", "feedback_type": "Service"}])
+        with patch.dict(os.environ, {"AXON_DATA_SOURCE": "sample"}, clear=True), patch.dict(app.SAMPLE, {"feedback": rows}):
+            data = workflows.load_workflow("service", {})
+        trend = data["analytics"]["trend"]
+        self.assertEqual(len(trend), 14)
+        self.assertEqual(trend[0], {"day": "2026-11-03", "value": 1})
+        self.assertEqual(trend[-1], {"day": "2026-11-16", "value": 2})
+        self.assertEqual(data["analytics"]["heatmap"], [{"category": "Open", "series": "Service", "value": 18}])
 
     def test_sample_related_records_use_selected_customer(self):
         with patch.dict(os.environ, {"AXON_DATA_SOURCE": "sample"}, clear=True):
@@ -204,7 +217,7 @@ class WorkflowTests(unittest.TestCase):
         cursor.fetchall.side_effect = [[(1,)], [("Open",)], [("Service",)], [(42,)]]
         conn = MagicMock()
         conn.cursor.return_value = cursor
-        with patch.dict(os.environ, {}, clear=True), patch.object(workflows, "connection", return_value=conn):
+        with patch.dict(os.environ, {}, clear=True), patch.object(workflows, "connection", return_value=conn), patch.object(workflows, "trend_query", return_value=[]), patch.object(workflows, "heatmap_query", return_value=[]):
             result = workflows.load_workflow("service", {"q": "Ada", "sort": "status", "direction": "asc", "page": "1"})
         self.assertEqual(result["total"], 1)
         self.assertEqual(cursor.execute.call_count, 4)
@@ -214,6 +227,28 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("ORDER BY f.feedback_status ASC NULLS LAST, f.feedback_id OFFSET 25 LIMIT 25", cursor.execute.call_args_list[-1].args[0])
         cursor.close.assert_called_once()
         conn.close.assert_called_once()
+
+    def test_analytics_queries_parameterize_filters_and_categories(self):
+        filters = workflows.parse_filters("service", {"q": "Ada"})
+        spec = workflows.WORKFLOWS["service"]
+        where, values = workflows.where_clause(spec, filters)
+        with patch.object(workflows, "query", return_value=[]) as query:
+            workflows.trend_query(None, spec, where, values)
+            workflows.heatmap_query(None, spec, where, values, [{"label": "O'Reilly", "value": 1}], [{"label": "Service", "value": 1}])
+        trend_call, heatmap_call = query.call_args_list
+        self.assertIn("LIMIT 14", trend_call.args[1])
+        self.assertNotIn("Ada", trend_call.args[1])
+        self.assertNotIn("O'Reilly", heatmap_call.args[1])
+        self.assertEqual(heatmap_call.args[2], values + ["O'Reilly", "Service"])
+
+    def test_analytics_failures_are_reported_without_hiding_records(self):
+        conn = MagicMock()
+        def result(cursor, sql, values):
+            return [{"total": 1}] if "count(*) AS total" in sql else [{"feedback_id": 1}]
+        with patch.dict(os.environ, {}, clear=True), patch.object(workflows, "connection", return_value=conn), patch.object(workflows, "query", side_effect=result), patch.object(workflows, "chart_query", return_value=[]), patch.object(workflows, "trend_query", side_effect=RuntimeError("unavailable")), patch.object(workflows.LOG, "exception"):
+            data = workflows.load_workflow("service", {})
+        self.assertIn("trend", data["analytics_errors"])
+        self.assertEqual(data["rows"], [{"feedback_id": 1}])
 
     def test_query_failure_is_not_replaced_with_sample(self):
         cursor = MagicMock()
