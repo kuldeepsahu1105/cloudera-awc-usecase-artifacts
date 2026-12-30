@@ -62,6 +62,19 @@ class WorkbenchDataTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_explicit_source_switch_is_per_request_and_never_falls_back(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(workflows.load_workflow("customers", {"source": "sample"})["source"], "sample")
+            self.assertEqual(workflows.load_details("customers", {"source": "sample", "id": "1008"})["source"], "sample")
+            with self.assertRaisesRegex(ValueError, "TRINO_HOST"):
+                workflows.load_workflow("customers", {})
+        with patch.dict(os.environ, {"AXON_DATA_SOURCE": "sample"}, clear=True):
+            with self.assertRaisesRegex(ValueError, "TRINO_HOST"):
+                workflows.load_workflow("customers", {"source": "trino"})
+            self.assertEqual(workflows.load_workflow("customers", {})["source"], "sample")
+        with self.assertRaisesRegex(ValueError, "Data source"):
+            workflows.load_workflow("customers", {"source": "unknown"})
+
     def test_filters_are_parameterized_and_apply_before_pagination(self):
         filters = workflows.parse_filters("service", {"q": "x' OR 1=1 --", "branch": "12", "from": "2026-01-01", "status": "Open"})
         clause, values = workflows.where_clause(workflows.WORKFLOWS["service"], filters)

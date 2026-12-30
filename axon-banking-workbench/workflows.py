@@ -163,13 +163,19 @@ def chart_query(cursor, spec, category, where, values):
     return query(cursor, f"SELECT coalesce(cast({category} AS varchar), 'Unknown') AS label, count(*) AS value FROM {spec['from']}{where} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 8", values)
 
 
+def data_source(params):
+    source = params.get("source") or os.environ.get("AXON_DATA_SOURCE", "trino")
+    source = source.lower()
+    if source not in ("trino", "sample"):
+        raise ValueError("Data source must be trino or sample")
+    return source
+
+
 def load_workflow(workflow, params):
     spec = WORKFLOWS[workflow]
     filters = parse_filters(workflow, params)
-    if os.environ.get("AXON_DATA_SOURCE", "trino").lower() == "sample":
+    if data_source(params) == "sample":
         return sample_workflow(workflow, filters)
-    if os.environ.get("AXON_DATA_SOURCE", "trino").lower() != "trino":
-        raise ValueError("AXON_DATA_SOURCE must be trino or sample")
     where, values = where_clause(spec, filters)
     conn = connection()
     try:
@@ -197,10 +203,8 @@ def load_details(workflow, params):
         raise ValueError("A numeric record ID is required") from exc
     if record_id < 0 or record_id > 2147483647:
         raise ValueError("Record ID out of range")
-    if os.environ.get("AXON_DATA_SOURCE", "trino").lower() == "sample":
+    if data_source(params) == "sample":
         return {"source": "sample", "sections": sample_details(workflow, record_id)}
-    if os.environ.get("AXON_DATA_SOURCE", "trino").lower() != "trino":
-        raise ValueError("AXON_DATA_SOURCE must be trino or sample")
     conn = connection()
     try:
         cursor = conn.cursor()

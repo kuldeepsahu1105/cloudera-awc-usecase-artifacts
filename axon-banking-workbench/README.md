@@ -52,7 +52,7 @@ Open <http://127.0.0.1:8080>. Stop the server with Ctrl+C. To use a different lo
 
 By default the app exchanges the access key at `/api/v1/auth/access-keys/token` using the OAuth client-credentials grant. It keeps the short-lived token in memory and exchanges the key again before expiry. Access keys remain valid until revoked: protect them and revoke unused keys.
 
-Live Trino is the default (`AXON_DATA_SOURCE=trino`, or unset). Connection, authentication and query errors are shown in the app and logged by the server; **there is no automatic sample-data fallback**.
+Live Trino is the default (`AXON_DATA_SOURCE=trino`, or unset). In the app, select **Sample demo** to explicitly use illustrative data, or **Live Trino** to return to the configured connection. The source selection applies to the current page and its related-record requests until reload; it does not change server configuration. Connection, authentication and query errors are shown in the app and logged by the server; **there is no automatic sample-data fallback**.
 
 ### Alternative: supply a JWT directly
 
@@ -69,13 +69,13 @@ In JWT mode, restart the server with a fresh token when it expires. Set `AXON_AU
 
 ## 3. Optional sample mode
 
-For an offline demonstration, explicitly opt in:
+For an offline demonstration, select **Sample demo** in the app, or explicitly start in sample mode:
 
 ```bash
 AXON_DATA_SOURCE=sample python app.py
 ```
 
-Alternatively, set `AXON_DATA_SOURCE=sample` in `.env`. Sample mode needs the installed Python dependencies but no Trino connection. The UI labels its illustrative records as sample data; they are not the CDV dashboard's data. Set `AXON_DATA_SOURCE=trino` (or remove it from both `.env` and the environment) to return to live mode.
+Alternatively, set `AXON_DATA_SOURCE=sample` in `.env`. Sample mode needs the installed Python dependencies but no Trino connection. The UI labels its illustrative records as sample data; they are not the CDV dashboard's data. The in-app switch can still request live data when the server is configured in sample mode; it requires working Trino authentication and connectivity. Set `AXON_DATA_SOURCE=trino` (or remove it from both `.env` and the environment) to restore the default startup mode.
 
 ## Using Banking Analytics
 

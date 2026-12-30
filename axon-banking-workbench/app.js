@@ -12,7 +12,7 @@ const columns = {
   campaigns: [{key: "name", title: "Campaign", field: "campaignname"}, {key: "channel", title: "Channel", field: "channel"}, {key: "season", title: "Season", field: "seasonname"}, {key: "budget", title: "Budget", field: "budget"}, {key: "status", title: "Status", field: "status"}, {key: "date", title: "Start date", field: "startdate"}],
   operations: [{key: "branch", title: "Branch", value: (r) => branchLabel(r)}, {key: "customers", title: "Customers served", field: "customers_served"}, {key: "transactions", title: "Transactions processed", field: "transactions_processed"}, {key: "staff", title: "Staff", field: "staff_count"}, {key: "date", title: "Date", field: "operation_date"}],
 };
-const state = {workflow: "service", data: null, selected: null, filters: {}, page: 0, sort: "date", direction: "desc", listVersion: 0, detailVersion: 0};
+const state = {workflow: "service", source: null, data: null, selected: null, filters: {}, page: 0, sort: "date", direction: "desc", listVersion: 0, detailVersion: 0};
 const $ = (id) => document.getElementById(id);
 const text = (value, fallback = "Not available") => value === null || value === undefined || value === "" ? fallback : String(value);
 const branchLabel = (row) => row.branch_name ? `${row.branch_name} · ID ${text(row.branch_id)}` : `Branch ID ${text(row.branch_id)}`;
@@ -222,7 +222,7 @@ async function renderDetail(row) {
     return;
   }
   try {
-    const result = await getJSON("/api/details", {workflow, id});
+    const result = await getJSON("/api/details", {workflow, id, source: state.data.source});
     if (version !== state.detailVersion) return;
     pending.remove();
     const s = result.sections;
@@ -295,8 +295,12 @@ async function load() {
   $("total-count").textContent = "Loading…";
   for (const id of ["chart", "secondary-chart"]) $(id).replaceChildren(el("p", "chart-empty", "Loading summary…"));
   try {
-    const data = await getJSON("/api/workflow", {workflow: state.workflow, page: state.page, sort: state.sort, direction: state.direction, ...state.filters});
+    const params = {workflow: state.workflow, page: state.page, sort: state.sort, direction: state.direction, ...state.filters};
+    if (state.source) params.source = state.source;
+    const data = await getJSON("/api/workflow", params);
     if (version !== state.listVersion) return;
+    state.source = data.source;
+    updateSourceButtons();
     state.data = data;
     state.selected = null;
     $("source").textContent = data.source === "sample" ? "●  Sample data" : "●  AWC Trino";
@@ -319,6 +323,21 @@ async function load() {
   }
 }
 
+function updateSourceButtons() {
+  for (const source of ["trino", "sample"]) {
+    $(`source-${source}`).setAttribute("aria-pressed", String((state.source || "trino") === source));
+  }
+}
+
+for (const source of ["trino", "sample"]) {
+  $(`source-${source}`).addEventListener("click", () => {
+    if (state.source === source) return;
+    state.source = source;
+    state.page = 0;
+    updateSourceButtons();
+    load();
+  });
+}
 document.querySelectorAll(".nav-item").forEach((button) => button.addEventListener("click", () => switchWorkflow(button.dataset.workflow)));
 $("sidebar-toggle").addEventListener("click", () => {
   const collapsed = document.querySelector(".shell").classList.toggle("sidebar-collapsed");

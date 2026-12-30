@@ -29,6 +29,11 @@
         <div><div class="breadcrumb">WORKSPACE <span>/</span> <span id="breadcrumb">BRANCH SERVICE</span></div><h1 id="page-title">Branch service</h1><p id="page-description">Follow customer feedback and find related call-center interactions.</p></div>
         <button id="refresh" class="refresh" type="button"><span aria-hidden="true">↻</span> Refresh data</button>
       </div>
+      <div class="source-switch" role="group" aria-label="Data source">
+        <span>Data source</span>
+        <button id="source-trino" type="button" aria-pressed="false">Live Trino</button>
+        <button id="source-sample" type="button" aria-pressed="false">Sample demo</button>
+      </div>
       <div id="notice" class="notice" role="status"><span class="notice-dot"></span><span>Loading Banking Analytics data…</span></div>
       <form id="filters" class="filters">
         <label>Search <input id="filter-search" type="search" maxlength="120" placeholder="Search records"></label>
