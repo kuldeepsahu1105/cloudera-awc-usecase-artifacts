@@ -306,19 +306,25 @@ main {
   flex: 1;
 }
 .topbar {
-  height: 60px;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  min-height: 60px;
   background: #fff;
   border-bottom: 1px solid var(--line);
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 32px;
+  padding: 12px 32px;
   font-size: 11px;
-  gap: 16px;
+  gap: 20px;
 }
 .breadcrumbs {
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
   gap: 11px;
+  row-gap: 2px;
   align-items: center;
   color: var(--muted);
 }
@@ -328,6 +334,18 @@ main {
 }
 .breadcrumbs span {
   color: #a7b3c2;
+}
+.header-credit {
+  display: grid;
+  gap: 2px;
+  line-height: 1.4;
+}
+.header-credit strong {
+  font-weight: 600;
+}
+.header-credit small {
+  color: var(--muted);
+  font-size: 10px;
 }
 .environment {
   display: flex;
@@ -1366,8 +1384,17 @@ code {
     margin-left: 55px;
   }
   .topbar {
-    height: 48px;
-    padding-inline: 14px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 10px 14px;
+  }
+  .header-credit {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .topbar > .environment {
+    grid-column: 2;
+    grid-row: 1;
   }
   .breadcrumbs {
     font-size: 10px;

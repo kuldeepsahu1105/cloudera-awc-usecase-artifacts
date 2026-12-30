@@ -474,6 +474,10 @@ function App() {
             Financial crime analytics<span>/</span>
             <strong>{pageTitles[tab]}</strong>
           </div>
+          <div className="header-credit" aria-label="Application creators">
+            <strong>Created by Partner SE Team</strong>
+            <small>Kuldeep Sahu and CoE Team</small>
+          </div>
           <Tooltip
             content={
               sample

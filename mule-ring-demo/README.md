@@ -106,5 +106,6 @@ proxies `/api` to port 4310. Restart the backend after `.env` changes.
 This is a single-process synthetic-data demo, not a production AML platform.
 Case records and consumed events persist in ignored `data/workbench.json`.
 See the runbook for identity, retention, storage, scale and deployment limits.
-Visible attribution identifies the team; it does not prevent copying or change
-the repository's existing licensing.
+Team attribution is visible in the persistent header and page footer, including
+on mobile and with navigation collapsed. It identifies the team; it does not
+prevent copying or change the repository's existing licensing.
