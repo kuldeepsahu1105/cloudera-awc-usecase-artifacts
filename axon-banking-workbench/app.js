@@ -1,18 +1,20 @@
 "use strict";
 
 const configs = {
-  service: {title: "Branch service", description: "Investigate feedback, customer context and call-center activity.", list: "Feedback queue", chart: "Feedback by status", secondary: "Feedback by type", id: "customer_id", date: "feedback_date", status: true, branch: true},
-  customers: {title: "Customer 360", description: "Explore customer accounts, transactions, feedback and calls together.", list: "Customers", chart: "Customers by status", secondary: "Customers by type", id: "customer_id", date: "created_at", status: true, branch: true},
-  campaigns: {title: "Campaigns", description: "Review campaigns, seasonal context, performance and enrollments.", list: "Campaign-season rows", chart: "Campaign-season rows by channel", secondary: "Campaign-season rows by season", id: "campaignid", date: "startdate", status: true, branch: false},
-  operations: {title: "Branch operations", description: "Explore daily operations, branch tasks and transactions.", list: "Daily operations", chart: "Operation records by branch", secondary: "Operation records by date", id: "branch_id", date: "operation_date", status: false, branch: true},
+  service: {title: "Branch service", description: "Investigate feedback, customer context and call-center activity.", list: "Feedback queue", chart: "Feedback by status", secondary: "Feedback by type", id: "customer_id", search: "Feedback, customer or branch", status: true, branch: true},
+  customers: {title: "Customer 360", description: "Explore customer accounts, transactions, feedback and calls together.", list: "Customers", chart: "Customers by status", secondary: "Customers by type", id: "customer_id", search: "Customer name, ID or city", status: true, branch: true},
+  transactions: {title: "Transactions", description: "Review recorded transactions and related account information.", list: "Transactions", chart: "Transactions by type", secondary: "Transactions by status", id: "account_number", search: "Transaction, account or reference", status: true, branch: true},
+  campaigns: {title: "Campaigns", description: "Review campaigns, seasonal context, performance and enrollments.", list: "Campaign-season rows", chart: "Campaign-season rows by channel", secondary: "Campaign-season rows by season", id: "campaignid", search: "Campaign, channel or season", status: true, branch: false},
+  operations: {title: "Branch operations", description: "Explore daily operations, branch tasks and transactions.", list: "Daily operations", chart: "Operation records by branch", secondary: "Operation records by date", id: "branch_id", search: "Operation or branch", status: false, branch: true},
 };
 const columns = {
   service: [{key: "customer", title: "Customer ID", field: "customer_id"}, {key: "branch", title: "Branch", value: (r) => branchLabel(r)}, {key: "type", title: "Feedback type", field: "feedback_type"}, {key: "rating", title: "Rating", field: "feedback_rating"}, {key: "status", title: "Status", field: "feedback_status"}, {key: "date", title: "Date", field: "feedback_date"}],
   customers: [{key: "name", title: "Customer", value: (r) => `${text(r.first_name, "")} ${text(r.last_name, "")}`.trim() || `Customer ${text(r.customer_id)}`}, {key: "type", title: "Type", field: "customer_type"}, {key: "status", title: "Status", field: "customer_status"}, {key: "kyc", title: "KYC", field: "kyc_status"}, {key: "city", title: "City", field: "city"}, {key: "date", title: "Created", field: "created_at"}],
+  transactions: [{key: "id", title: "Transaction ID", field: "transaction_id"}, {key: "account", title: "Account", field: "account_number"}, {key: "type", title: "Type", field: "transaction_type"}, {key: "amount", title: "Amount", value: (r) => `${text(r.amount)} ${text(r.currency_type, "")}`.trim()}, {key: "status", title: "Status", field: "transaction_status"}, {key: "date", title: "Date", field: "transaction_date"}],
   campaigns: [{key: "name", title: "Campaign", field: "campaignname"}, {key: "channel", title: "Channel", field: "channel"}, {key: "season", title: "Season", field: "seasonname"}, {key: "budget", title: "Budget", field: "budget"}, {key: "status", title: "Status", field: "status"}, {key: "date", title: "Start date", field: "startdate"}],
   operations: [{key: "branch", title: "Branch", value: (r) => branchLabel(r)}, {key: "customers", title: "Customers served", field: "customers_served"}, {key: "transactions", title: "Transactions processed", field: "transactions_processed"}, {key: "staff", title: "Staff", field: "staff_count"}, {key: "date", title: "Date", field: "operation_date"}],
 };
-const state = {workflow: "service", source: null, data: null, selected: null, filters: {}, page: 0, sort: "date", direction: "desc", listVersion: 0, detailVersion: 0};
+const state = {workflow: "service", source: document.body.dataset.defaultSource, data: null, selected: null, filters: {}, page: 0, sort: "date", direction: "desc", listVersion: 0, detailVersion: 0};
 const $ = (id) => document.getElementById(id);
 const text = (value, fallback = "Not available") => value === null || value === undefined || value === "" ? fallback : String(value);
 const branchLabel = (row) => row.branch_name ? `${row.branch_name} · ID ${text(row.branch_id)}` : `Branch ID ${text(row.branch_id)}`;
@@ -53,12 +55,43 @@ async function getJSON(path, params) {
 }
 
 function renderChart(data) {
-  $("total-count").textContent = `${data.total.toLocaleString()} matching records`;
+  $("total-count").textContent = `${data.total.toLocaleString()} matching ${data.total === 1 ? "record" : "records"}`;
   for (const [id, items] of [["chart", data.chart], ["secondary-chart", data.secondary_chart]]) {
     const chart = $(id);
     chart.replaceChildren();
     if (!items.length) {
       chart.append(el("p", "chart-empty", "No records match these filters."));
+      continue;
+    }
+    if (id === "chart") {
+      const palette = ["#087758", "#2367a6", "#a85213", "#77529a", "#a73f4e", "#307681", "#79602d", "#52703f"];
+      const total = items.reduce((sum, item) => sum + item.value, 0);
+      if (!total) {
+        chart.append(el("p", "chart-empty", "No category counts available."));
+        continue;
+      }
+      const layout = el("div", "donut-layout");
+      const donut = el("div", "donut");
+      donut.setAttribute("aria-hidden", "true");
+      let position = 0;
+      const stops = items.map((item, index) => {
+        const start = position;
+        position += 100 * item.value / total;
+        return `${palette[index % palette.length]} ${start}% ${position}%`;
+      });
+      donut.style.background = `conic-gradient(${stops.join(", ")})`;
+      const legend = el("div", "donut-legend");
+      for (const [index, item] of items.entries()) {
+        const line = el("div", "legend-row");
+        const swatch = el("span", "legend-swatch");
+        swatch.style.backgroundColor = palette[index % palette.length];
+        swatch.setAttribute("aria-hidden", "true");
+        const value = `${item.value.toLocaleString()} · ${(100 * item.value / total).toFixed(1)}%`;
+        line.append(swatch, el("span", "legend-label", item.label), el("strong", "legend-value", value));
+        legend.append(line);
+      }
+      layout.append(donut, legend);
+      chart.append(layout, el("p", "chart-footnote", "Percentages are shares of the categories shown."));
       continue;
     }
     const max = Math.max(...items.map((item) => item.value), 1);
@@ -80,6 +113,7 @@ function labelRecord(row) {
   switch (state.workflow) {
     case "service": return {title: `${branchLabel(row)} · #${text(row.feedback_id)}`, subtitle: `${text(row.feedback_type)} · Customer ${text(row.customer_id)}`, status: row.feedback_status};
     case "customers": return {title: `${text(row.first_name, "")} ${text(row.last_name, "")}`.trim() || `Customer ${text(row.customer_id)}`, subtitle: `Customer ${text(row.customer_id)} · ${text(row.customer_type)}`, status: row.customer_status};
+    case "transactions": return {title: `Transaction ${text(row.transaction_id)}`, subtitle: `${text(row.transaction_type)} · Account ${text(row.account_number)}`, status: row.transaction_status};
     case "campaigns": return {title: text(row.campaignname), subtitle: `${text(row.channel)} · ${text(row.seasonname)}`, status: row.status};
     default: return {title: branchLabel(row), subtitle: `${text(row.transactions_processed)} transactions · ${text(row.customers_served)} customers served`, status: null};
   }
@@ -96,6 +130,7 @@ function renderList() {
   } else {
     if (!data.rows.includes(state.selected)) state.selected = data.rows[0];
     const table = el("table", "data-table");
+    table.setAttribute("aria-describedby", "table-hint");
     const head = el("thead", "");
     const headRow = el("tr", "");
     headRow.append(el("th", "select-heading", "Select"));
@@ -150,7 +185,7 @@ function renderList() {
   $("page-label").textContent = data ? `Page ${state.page + 1} · ${data.rows.length} shown` : "";
 }
 
-function relatedSection(title, rows, describe, error) {
+function relatedSection(title, rows, describe, error, action) {
   if (error) {
     const node = section(title);
     node.append(el("p", "related-error", error));
@@ -166,6 +201,10 @@ function relatedSection(title, rows, describe, error) {
     const copy = el("div", "");
     const [main, sub] = describe(row);
     copy.append(el("strong", "", main), el("small", "", sub));
+    if (action) {
+      const link = action(row);
+      if (link) copy.append(link);
+    }
     item.append(copy);
     node.append(item);
   }
@@ -207,6 +246,9 @@ async function renderDetail(row) {
     if (link) info.append(link);
   } else if (workflow === "customers") {
     info.append(facts([["Customer ID", row.customer_id], ["Customer type", row.customer_type], ["KYC status", row.kyc_status], ["City", row.city], ["Created", row.created_at]]));
+  } else if (workflow === "transactions") {
+    info.append(facts([["Transaction ID", row.transaction_id], ["Account number", row.account_number], ["Amount", `${text(row.amount)} ${text(row.currency_type, "")}`.trim()], ["Date", row.transaction_date], ["Mode", row.transaction_mode], ["Branch ID", row.branch_id], ["Reference", row.transaction_reference_id], ["Description", row.description]]));
+    info.append(el("p", "data-note", "Account associations use the recorded account number, not a transfer counterparty or historical ownership."));
   } else if (workflow === "campaigns") {
     info.append(facts([["Campaign ID", row.campaignid], ["Start date", row.startdate], ["End date", row.enddate], ["Budget", row.budget], ["Season", row.seasonname], ["Season sales volume", row.salesvolume], ["Season revenue", row.revenuegenerated], ["Season retention rate", row.customerretentionrate]]));
     info.append(el("p", "data-note", "Season figures describe the season, not this campaign’s performance."));
@@ -236,6 +278,8 @@ async function renderDetail(row) {
         detail.append(relatedSection("Related customer", s.customer || [], (r) => [`${text(r.first_name, "")} ${text(r.last_name, "")}`.trim() || `Customer ${text(r.customer_id)}`, `${text(r.customer_type)} · ${text(r.customer_status)} · KYC ${text(r.kyc_status)} · ${text(r.city)}`], errors.customer));
       }
       detail.append(relatedSection("Call-center interactions", s.calls || [], (r) => [`${text(r.calltype)} · #${text(r.interactionid)}`, `${text(r.interactiondate)} · Resolved: ${text(r.issueresolved)} · Rating: ${text(r.satisfactionrating)}`], errors.calls));
+    } else if (workflow === "transactions") {
+      detail.append(relatedSection("Accounts with this number", s.accounts || [], (r) => [`${text(r.account_type)} · Account ID ${text(r.account_id)}`, `Customer ${text(r.customer_id)} · ${text(r.account_status)} · Branch ${text(r.branch_id)}`], errors.accounts, (r) => customerLink(r.customer_id)));
     } else if (workflow === "campaigns") {
       detail.append(relatedSection("Customer enrollments", s.enrollments || [], (r) => [`Customer ${text(r.customer_id)}`, `Enrolled ${text(r.enrolled_at)} · #${text(r.customer_campaign_id)}`], errors.enrollments));
       detail.append(relatedSection("Campaign performance records", s.performance || [], (r) => [`Performance #${text(r.performanceid)}`, `Sales ${text(r.salesvolume)} · Revenue ${text(r.revenuegenerated)} · Conversion ${text(r.conversionrate)} · Responses ${text(r.totalresponses)}`], errors.performance));
@@ -261,6 +305,7 @@ function switchWorkflow(workflow, search = "") {
   $("page-title").textContent = config.title;
   $("breadcrumb").textContent = config.title.toUpperCase();
   $("page-description").textContent = config.description;
+  $("filter-search").placeholder = config.search;
   $("list-title").textContent = config.list;
   $("list-description").textContent = "Select a row to investigate its details.";
   $("chart-title").textContent = config.chart;
@@ -286,6 +331,7 @@ async function load() {
   $("previous").disabled = true;
   $("next").disabled = true;
   notice("Loading matching records from the selected source…");
+  $("source").textContent = state.source === "sample" ? "●  Loading sample data" : "●  Connecting to Trino";
   state.data = null;
   state.selected = null;
   $("records").replaceChildren(el("p", "empty", "Loading records…"));

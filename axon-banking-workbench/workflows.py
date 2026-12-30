@@ -34,6 +34,14 @@ WORKFLOWS = {
         "category": "c.customer_status", "secondary": "c.customer_type", "id": "c.customer_id",
         "sort": {"date": "c.created_at", "name": "c.first_name", "status": "c.customer_status", "type": "c.customer_type", "kyc": "c.kyc_status", "city": "c.city"},
     },
+    "transactions": {
+        "from": 'glue.core_banking_db."transaction" t',
+        "select": "t.transaction_id, t.account_number, t.transaction_date, t.transaction_type, t.transaction_status, t.transaction_mode, t.amount, t.currency_type, t.branch_id, t.description, t.transaction_reference_id",
+        "search": ["t.transaction_id", "t.account_number", "t.transaction_type", "t.transaction_reference_id", "t.description"],
+        "status": "t.transaction_status", "date": "t.transaction_date", "branch": "t.branch_id",
+        "category": "t.transaction_type", "secondary": "t.transaction_status", "id": "t.transaction_id",
+        "sort": {"date": "t.transaction_date", "id": "t.transaction_id", "account": "t.account_number", "type": "t.transaction_type", "status": "t.transaction_status", "amount": "t.amount"},
+    },
     "campaigns": {
         "from": "glue.campaign_details.campaign_details c INNER JOIN glue.campaign_details.sales_seasonality s ON c.seasonid = s.seasonid",
         "select": "c.campaignid, c.campaignname, c.channel, c.status, c.startdate, c.enddate, c.budget, c.seasonid, s.seasonname, s.salesvolume, s.revenuegenerated, s.customerretentionrate",
@@ -62,6 +70,9 @@ DETAILS = {
         "transactions": ('SELECT t.transaction_id, t.account_number, t.transaction_date, t.transaction_type, t.transaction_status, t.amount, t.currency_type, t.branch_id FROM glue.core_banking_db."transaction" t WHERE EXISTS (SELECT 1 FROM glue.core_banking_db.account a WHERE a.customer_id = ? AND a.account_number = t.account_number) ORDER BY t.transaction_date DESC, t.transaction_id LIMIT 25', "customer_id"),
         "feedback": ("SELECT feedback_id, branch_id, feedback_date, feedback_type, feedback_status, feedback_comment FROM glue.core_banking_db.feedback WHERE customer_id = ? ORDER BY feedback_date DESC LIMIT 25", "customer_id"),
         "calls": ("SELECT interactionid, customerid, calltype, interactiondate, issueresolved, satisfactionrating FROM glue.callcenter_data_s3.callcenter_interaction WHERE customerid = ? ORDER BY interactiondate DESC LIMIT 25", "customer_id"),
+    },
+    "transactions": {
+        "accounts": ("SELECT account_id, account_number, customer_id, account_type, account_status, balance, currency_type, branch_id FROM glue.core_banking_db.account WHERE account_number = ? ORDER BY account_id LIMIT 25", "account_number"),
     },
     "campaigns": {
         "enrollments": ("SELECT customer_campaign_id, customer_id, enrolled_at FROM glue.campaign_details.customer_campaign WHERE campaign_id = ? ORDER BY enrolled_at DESC LIMIT 25", "campaignid"),
@@ -223,17 +234,25 @@ def load_details(workflow, params):
         conn.close()
 
 
+SAMPLE_TRANSACTIONS = [
+    {"transaction_id": 2001, "account_number": 73001, "transaction_date": "2026-11-18", "transaction_type": "Deposit", "transaction_status": "Completed", "transaction_mode": "Branch", "amount": 125, "currency_type": "USD", "branch_id": 12, "description": "Cash deposit", "transaction_reference_id": "DEMO-2001"},
+    {"transaction_id": 2002, "account_number": 73001, "transaction_date": "2026-11-19", "transaction_type": "Withdrawal", "transaction_status": "Pending", "transaction_mode": "Online", "amount": 40, "currency_type": "USD", "branch_id": 12, "description": "Online withdrawal", "transaction_reference_id": "DEMO-2002"},
+]
+
+
 def sample_workflow(workflow, filters):
     from app import SAMPLE
     rows = {
         "service": SAMPLE["feedback"],
         "campaigns": SAMPLE["campaigns"],
         "customers": [{"customer_id": 1008, "first_name": "Avery", "last_name": "Patel", "customer_status": "Active", "customer_type": "Individual", "kyc_status": "Verified", "city": "Harbor Point", "created_at": "2026-10-01"}],
+        "transactions": SAMPLE_TRANSACTIONS,
         "operations": [{"operation_id": "OP-41", "branch_id": 12, "branch_name": "Harbor Point", "operation_date": "2026-11-18", "customers_served": 45, "transactions_processed": 70, "staff_count": 8, "operational_cost": 1200}],
     }[workflow]
     fields = {
         "service": ("feedback_status", "feedback_date", "branch_id"),
         "customers": ("customer_status", "created_at", None),
+        "transactions": ("transaction_status", "transaction_date", "branch_id"),
         "campaigns": ("status", "startdate", None),
         "operations": (None, "operation_date", "branch_id"),
     }
@@ -253,6 +272,7 @@ def sample_workflow(workflow, filters):
     sort_key = {
         "service": {"date": "feedback_date", "branch": "branch_name", "type": "feedback_type", "status": "feedback_status", "customer": "customer_id", "rating": "feedback_rating"},
         "customers": {"date": "created_at", "name": "first_name", "status": "customer_status", "type": "customer_type", "kyc": "kyc_status", "city": "city"},
+        "transactions": {"date": "transaction_date", "id": "transaction_id", "account": "account_number", "type": "transaction_type", "status": "transaction_status", "amount": "amount"},
         "campaigns": {"date": "startdate", "name": "campaignname", "channel": "channel", "status": "status", "season": "seasonname", "budget": "budget"},
         "operations": {"date": "operation_date", "branch": "branch_name", "customers": "customers_served", "transactions": "transactions_processed", "staff": "staff_count"},
     }[workflow][filters["sort"]]
@@ -263,6 +283,7 @@ def sample_workflow(workflow, filters):
     categories = {
         "service": ("feedback_status", "feedback_type"),
         "customers": ("customer_status", "customer_type"),
+        "transactions": ("transaction_type", "transaction_status"),
         "campaigns": ("channel", "seasonname"),
         "operations": ("branch_name", "operation_date"),
     }
@@ -286,9 +307,11 @@ def sample_details(workflow, record_id):
                 "calls": [call for call in SAMPLE["calls"] if call["customerid"] == record_id]}
     if workflow == "customers":
         return {"accounts": [{"account_id": 5001, "account_number": 73001, "account_type": "Savings", "account_status": "Active", "balance": 500, "currency_type": "USD", "branch_id": 12}] if record_id == 1008 else [],
-                "transactions": [{"transaction_id": 2001, "account_number": 73001, "transaction_date": "2026-11-18", "transaction_type": "Deposit", "transaction_status": "Completed", "amount": 125, "currency_type": "USD", "branch_id": 12}] if record_id == 1008 else [],
+                "transactions": SAMPLE_TRANSACTIONS if record_id == 1008 else [],
                 "feedback": [row for row in SAMPLE["feedback"] if row["customer_id"] == record_id],
                 "calls": [call for call in SAMPLE["calls"] if call["customerid"] == record_id]}
     if workflow == "campaigns":
         return {"enrollments": [{"customer_campaign_id": 501, "customer_id": 1008, "enrolled_at": "2026-11-15"}] if record_id == 21 else [], "performance": []}
-    return {"tasks": [{"task_id": 301, "task_name": "Review service requests", "status": "Open", "priority": "Medium", "due_date": "2026-11-20"}] if record_id == 12 else [], "transactions": []}
+    if workflow == "transactions":
+        return {"accounts": [{"account_id": 5001, "account_number": 73001, "customer_id": 1008, "account_type": "Savings", "account_status": "Active", "balance": 500, "currency_type": "USD", "branch_id": 12}] if record_id == 73001 else []}
+    return {"tasks": [{"task_id": 301, "task_name": "Review service requests", "status": "Open", "priority": "Medium", "due_date": "2026-11-20"}] if record_id == 12 else [], "transactions": [row for row in SAMPLE_TRANSACTIONS if row["branch_id"] == record_id]}

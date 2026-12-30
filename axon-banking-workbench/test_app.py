@@ -14,6 +14,18 @@ import workflows
 
 
 class ConfigurationTests(unittest.TestCase):
+    def test_initial_html_marks_the_configured_source(self):
+        for env, expected in [({}, "trino"), ({"AXON_DATA_SOURCE": "sample"}, "sample")]:
+            with self.subTest(source=expected), patch.dict(os.environ, env, clear=True):
+                html = app.index_html().decode()
+                self.assertIn(f'data-default-source="{expected}"', html)
+                self.assertIn(f'id="source-{expected}" type="button" aria-pressed="true"', html)
+                other = "sample" if expected == "trino" else "trino"
+                self.assertIn(f'id="source-{other}" type="button" aria-pressed="false"', html)
+                self.assertNotIn("__AXON_", html)
+        with patch.dict(os.environ, {"AXON_DATA_SOURCE": "invalid"}, clear=True), self.assertRaises(ValueError):
+            app.index_html()
+
     def test_dotenv_loads_config_without_overriding_environment(self):
         with tempfile.TemporaryDirectory() as directory:
             config = Path(directory) / ".env"
@@ -114,6 +126,28 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(data["sections"]["accounts"][0]["branch_id"], 12)
         self.assertEqual(data["sections"]["transactions"][0]["account_number"], data["sections"]["accounts"][0]["account_number"])
         self.assertTrue(all(row["customer_id"] == 1008 for row in data["sections"]["feedback"]))
+
+    def test_transaction_explorer_filters_sorts_and_finds_account(self):
+        with patch.dict(os.environ, {"AXON_DATA_SOURCE": "sample"}, clear=True):
+            filtered = workflows.load_workflow("transactions", {"status": "Completed", "branch": "12", "from": "2026-11-18"})
+            sorted_rows = workflows.load_workflow("transactions", {"sort": "amount", "direction": "asc"})["rows"]
+            account = workflows.load_details("transactions", {"id": str(filtered["rows"][0]["account_number"])})
+        self.assertEqual(filtered["total"], 1)
+        self.assertEqual(filtered["rows"][0]["transaction_id"], 2001)
+        self.assertEqual(filtered["chart"], [{"label": "Deposit", "value": 1}])
+        self.assertEqual(filtered["secondary_chart"], [{"label": "Completed", "value": 1}])
+        self.assertEqual([row["transaction_id"] for row in sorted_rows], [2002, 2001])
+        self.assertEqual(account["sections"]["accounts"][0]["customer_id"], 1008)
+        with patch.dict(os.environ, {"AXON_DATA_SOURCE": "sample"}, clear=True):
+            self.assertEqual(workflows.load_details("transactions", {"id": "999"})["sections"]["accounts"], [])
+
+    def test_transaction_filters_are_parameterized(self):
+        filters = workflows.parse_filters("transactions", {"q": "x' OR 1=1 --", "status": "Completed", "branch": "12"})
+        clause, values = workflows.where_clause(workflows.WORKFLOWS["transactions"], filters)
+        self.assertNotIn(filters["q"], clause)
+        self.assertIn(filters["q"], values)
+        self.assertIn(12, values)
+        self.assertEqual(workflows.DETAILS["transactions"]["accounts"][0].count("?"), 1)
 
     def test_customer_link_filter_is_exact(self):
         filters = workflows.parse_filters("customers", {"customer_id": "1008"})

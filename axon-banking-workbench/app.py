@@ -19,6 +19,14 @@ def load_config():
     load_dotenv(ROOT / ".env", override=False)
 
 
+def index_html():
+    source = workflows.data_source({})
+    return ((ROOT / "index.html").read_bytes()
+            .replace(b"__AXON_SOURCE__", source.encode("ascii"))
+            .replace(b"__AXON_TRINO_SELECTED__", str(source == "trino").lower().encode("ascii"))
+            .replace(b"__AXON_SAMPLE_SELECTED__", str(source == "sample").lower().encode("ascii")))
+
+
 # The queries are fixed and read-only; the application never accepts SQL from a browser.
 QUERIES = {
     "feedback": """
@@ -124,7 +132,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         filename, content_type = assets[request.path]
-        body = (ROOT / filename).read_bytes()
+        try:
+            body = index_html() if request.path == "/" else (ROOT / filename).read_bytes()
+        except ValueError:
+            LOG.exception("Invalid data source configuration")
+            self.send_error(500, "Invalid data source configuration")
+            return
         self.send_response(200)
         self.send_header("Content-Type", f"{content_type}; charset=utf-8")
         self.send_header("X-Content-Type-Options", "nosniff")

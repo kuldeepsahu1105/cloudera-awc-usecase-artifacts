@@ -7,7 +7,8 @@
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
 </head>
-<body>
+<body data-default-source="__AXON_SOURCE__">
+  <a class="skip-link" href="#main-content">Skip to content</a>
   <header class="topbar">
     <a class="brand" href="/" aria-label="Banking Analytics home"><span class="brand-mark">A</span><span>AXON <small> / BANKING ANALYTICS</small></span></a>
     <span class="topbar-title">Banking Analytics</span>
@@ -19,20 +20,22 @@
       <nav id="workflow-nav" aria-label="Workflows">
         <button class="nav-item active" data-workflow="service" aria-label="Branch service" aria-current="page"><span class="nav-icon">◫</span><span class="nav-label">Branch service</span><span class="arrow">↗</span></button>
         <button class="nav-item" data-workflow="customers" aria-label="Customers"><span class="nav-icon">◉</span><span class="nav-label">Customers</span><span class="arrow">↗</span></button>
+        <button class="nav-item" data-workflow="transactions" aria-label="Transactions"><span class="nav-icon">⇄</span><span class="nav-label">Transactions</span><span class="arrow">↗</span></button>
         <button class="nav-item" data-workflow="campaigns" aria-label="Campaigns"><span class="nav-icon">◈</span><span class="nav-label">Campaigns</span><span class="arrow">↗</span></button>
         <button class="nav-item" data-workflow="operations" aria-label="Branch operations"><span class="nav-icon">▤</span><span class="nav-label">Branch operations</span><span class="arrow">↗</span></button>
       </nav>
       <div class="sidebar-bottom"><span class="sidebar-dot"></span><span>Read-only workspace<br><small>Powered by Project Axon</small></span></div>
     </aside>
-    <main>
+    <main id="main-content" tabindex="-1">
       <div class="page-heading">
         <div><div class="breadcrumb">WORKSPACE <span>/</span> <span id="breadcrumb">BRANCH SERVICE</span></div><h1 id="page-title">Branch service</h1><p id="page-description">Follow customer feedback and find related call-center interactions.</p></div>
         <button id="refresh" class="refresh" type="button"><span aria-hidden="true">↻</span> Refresh data</button>
       </div>
       <div class="source-switch" role="group" aria-label="Data source">
         <span>Data source</span>
-        <button id="source-trino" type="button" aria-pressed="false">Live Trino</button>
-        <button id="source-sample" type="button" aria-pressed="false">Sample demo</button>
+        <button id="source-trino" type="button" aria-pressed="__AXON_TRINO_SELECTED__">Live Trino</button>
+        <button id="source-sample" type="button" aria-pressed="__AXON_SAMPLE_SELECTED__">Sample demo</button>
+        <details class="inline-help"><summary aria-label="About data sources">?</summary><div class="help-popover">Live Trino uses the configured connection. Sample demo uses illustrative data; there is no automatic fallback.</div></details>
       </div>
       <div id="notice" class="notice" role="status"><span class="notice-dot"></span><span>Loading Banking Analytics data…</span></div>
       <form id="filters" class="filters">
@@ -42,22 +45,24 @@
         <label>From <input id="filter-from" type="date"></label>
         <label>To <input id="filter-to" type="date"></label>
         <div class="filter-actions"><button type="submit" class="primary">Apply filters</button><button type="reset" class="refresh">Clear</button></div>
+        <details class="inline-help"><summary aria-label="About filters">?</summary><div class="help-popover">Filters affect this view only. Search is a substring match; status matches exactly. Dates apply to the selected workflow.</div></details>
       </form>
       <section class="summary" aria-label="Filtered data summaries">
         <div class="summary-header"><div><h2>Explore the distribution</h2><p>All matching records before pagination · up to eight categories per chart</p></div><strong id="total-count">—</strong></div>
         <div class="summary-grid">
-          <div class="chart-panel"><h3 id="chart-title">Feedback by status</h3><div id="chart" class="chart" aria-live="polite"></div></div>
-          <div class="chart-panel"><h3 id="secondary-chart-title">Feedback by type</h3><div id="secondary-chart" class="chart" aria-live="polite"></div></div>
+          <div class="chart-panel"><div class="chart-heading"><h3 id="chart-title">Feedback by status</h3><details class="inline-help"><summary aria-label="About the first chart">?</summary><div class="help-popover">Counts use matching rows before pagination and show up to eight categories. Percentages use only the categories shown, not omitted categories.</div></details></div><div id="chart" class="chart" aria-live="polite"></div></div>
+          <div class="chart-panel"><div class="chart-heading"><h3 id="secondary-chart-title">Feedback by type</h3><details class="inline-help"><summary aria-label="About the second chart">?</summary><div class="help-popover">Counts use all matching rows before pagination and show up to eight categories. The bar length is relative to the largest shown count.</div></details></div><div id="secondary-chart" class="chart" aria-live="polite"></div></div>
         </div>
         <p id="chart-description" class="summary-note"></p>
       </section>
       <section class="workspace" aria-label="Record investigation">
         <div class="list-pane">
           <div class="pane-heading"><div><h2 id="list-title">Feedback queue</h2><p id="list-description">Select a record to investigate.</p></div><span id="record-count" class="count">0 records</span></div>
+          <p id="table-hint" class="table-hint">Scroll the table horizontally to see all columns.</p>
           <div id="records" class="records table-scroll" aria-live="polite"></div>
           <div class="pagination"><button id="previous" type="button" class="refresh">Previous</button><span id="page-label"></span><button id="next" type="button" class="refresh">Next</button></div>
         </div>
-        <div class="detail-pane" id="detail" aria-live="polite"></div>
+        <div class="detail-pane" id="detail" role="region" aria-label="Selected record details" aria-live="polite"></div>
       </section>
       <footer>PROJECT AXON <span>•</span> BANKING ANALYTICS <span class="footer-right">An AWC use case, beyond dashboards.</span></footer>
     </main>
