@@ -14,6 +14,7 @@ RUN npm ci --omit=dev --no-audit --no-fund && mkdir data && chown node:node data
 COPY --from=build /app/dist ./dist
 COPY server ./server
 COPY docs ./docs
+COPY integrations ./integrations
 USER node
 EXPOSE 4310
 CMD ["node", "server/index.js"]

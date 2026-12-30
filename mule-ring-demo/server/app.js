@@ -12,7 +12,24 @@ const safeEqual = (a, b) => {
   return aa.length === bb.length && timingSafeEqual(aa, bb);
 };
 
-export function createApp({ config, store, services }) {
+export function createApp({
+  config,
+  store,
+  services,
+  sampleStore,
+  sampleServices,
+}) {
+  const context = (req) => {
+    const mode = req.get("X-Axon-Data-Mode") || config.dataMode || "live";
+    if (!["live", "sample"].includes(mode))
+      throw new AppError(400, "Select live or sample data mode.");
+    if (mode === "sample") {
+      if (!config.allowSampleMode || !sampleStore || !sampleServices)
+        throw new AppError(503, "Sample demo mode is disabled on this server.");
+      return { store: sampleStore, services: sampleServices, mode };
+    }
+    return { store, services, mode };
+  };
   const app = express();
   app.disable("x-powered-by");
   app.use((req, res, next) => {
@@ -42,20 +59,47 @@ export function createApp({ config, store, services }) {
     next();
   });
   app.use(express.json({ limit: "1mb" }));
-  app.get("/api/state", (req, res) =>
-    res.json({ ...store.snapshot(), reviewer: config.reviewer }),
-  );
+  app.get("/api/state", (req, res) => {
+    const { store, mode } = context(req);
+    res.json({
+      ...store.snapshot(),
+      data_mode: mode,
+      sample_available: config.allowSampleMode,
+      reviewer: config.reviewer,
+    });
+  });
   app.get("/api/guide", async (req, res) =>
     res.json({
       markdown: await readFile(path.resolve("docs/AWC_SETUP.md"), "utf8"),
     }),
   );
-  app.get("/api/health", async (req, res) =>
+  app.get("/api/artifacts/:name", async (req, res) => {
+    const allowed = new Set([
+      "agent-instructions.txt",
+      "flink-detection.sql",
+      "flink-lakehouse.sql",
+      "governance.sql",
+      "lakehouse.sql",
+      "trino-axon.properties.example",
+    ]);
+    if (!allowed.has(req.params.name))
+      throw new AppError(404, "Integration artifact not found.");
     res.json({
+      name: req.params.name,
+      content: await readFile(
+        path.resolve("integrations", req.params.name),
+        "utf8",
+      ),
+    });
+  });
+  app.get("/api/health", async (req, res) => {
+    const { services, mode } = context(req);
+    res.json({
+      data_mode: mode,
       checked_at: new Date().toISOString(),
       services: await services.health(),
-    }),
-  );
+    });
+  });
   app.post("/api/payments/preview", (req, res) =>
     res.json({
       payments: syntheticBatch(),
@@ -63,6 +107,7 @@ export function createApp({ config, store, services }) {
     }),
   );
   app.post("/api/graph/preview", async (req, res) => {
+    const { services } = context(req);
     const { payments, account_id } = z
       .object({
         payments: z.array(paymentSchema).min(1).max(100),
@@ -73,6 +118,7 @@ export function createApp({ config, store, services }) {
     res.json(await services.graph(payments, account_id));
   });
   app.get("/api/alerts/:id/graph", async (req, res) => {
+    const { store, services } = context(req);
     const alert = store
       .snapshot()
       .alerts.find((item) => item.alert_id === req.params.id);
@@ -88,26 +134,27 @@ export function createApp({ config, store, services }) {
       payments,
     });
   });
-  let publishing = false;
+  const publishing = new Set();
   app.post("/api/payments/publish", async (req, res) => {
+    const { store, services, mode } = context(req);
     const { payments } = z
       .object({ payments: z.array(paymentSchema).min(1).max(100) })
       .strict()
       .parse(req.body);
     if (new Set(payments.map((p) => p.event_id)).size !== payments.length)
       throw new AppError(400, "Duplicate event IDs in batch.");
-    if (publishing)
+    if (publishing.has(mode))
       throw new AppError(
         409,
         "Another batch is publishing. Wait for its result.",
       );
-    publishing = true;
+    publishing.add(mode);
     try {
       const known = new Set(store.snapshot().published);
       if (payments.some((p) => known.has(p.event_id)))
         throw new AppError(
           409,
-          "This batch was already acknowledged by Kafka. Generate a new batch.",
+          "This batch was already accepted in the selected mode. Generate a new batch.",
         );
       const result = await services.publish(payments);
       await store.update((state) => {
@@ -116,10 +163,11 @@ export function createApp({ config, store, services }) {
       });
       res.json(result);
     } finally {
-      publishing = false;
+      publishing.delete(mode);
     }
   });
   app.post("/api/cases/draft", async (req, res) => {
+    const { store, services, mode } = context(req);
     const { alert_id } = z
       .object({ alert_id: z.string().min(1).max(100) })
       .strict()
@@ -154,6 +202,7 @@ export function createApp({ config, store, services }) {
     };
     const generated = await services.draft(evidence);
     const item = {
+      data_mode: mode,
       case_id: `CASE-${crypto.randomUUID()}`,
       status: "draft",
       created_at: new Date().toISOString(),
@@ -166,11 +215,19 @@ export function createApp({ config, store, services }) {
     res.status(201).json(item);
   });
   app.post("/api/cases/:id/approve", async (req, res) => {
+    const { store, mode } = context(req);
     const { note } = z
       .object({ note: z.string().trim().min(10).max(2000) })
       .strict()
       .parse(req.body);
-    res.json(await approveCase(store, req.params.id, config.reviewer, note));
+    res.json(
+      await approveCase(
+        store,
+        req.params.id,
+        `${config.reviewer}${mode === "sample" ? " (sample demo)" : ""}`,
+        note,
+      ),
+    );
   });
   app.use("/api", (req, res) =>
     res.status(404).json({ error: "API route not found." }),

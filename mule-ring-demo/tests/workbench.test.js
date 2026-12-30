@@ -14,7 +14,14 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { createTokenProvider } from "../server/auth.js";
 import { analyzeGraph, dummyGraph } from "../server/graph.js";
-import { paymentView } from "../src/table.ts";
+import { paymentView, paymentsCsv } from "../src/table.ts";
+import {
+  createSampleServices,
+  initializeSample,
+  sampleAlerts,
+} from "../server/sample.js";
+import { guideSections, sectionId } from "../src/guide.ts";
+import { paymentAnalytics } from "../src/analytics.ts";
 
 const payments = syntheticBatch(new Date("2026-12-30T12:00:30.000Z"), "test");
 const alert = {
@@ -37,9 +44,12 @@ const metadata = {
   lineage: ["CSM → CSA → Harmony"],
 };
 
-async function fixture(t, overrides = {}, token = "") {
+async function fixture(t, overrides = {}, token = "", configOverrides = {}) {
   const directory = await mkdtemp(path.join(tmpdir(), "axon-test-"));
   const store = await createStore(directory);
+  const sampleStore = await createStore(path.join(directory, "sample"));
+  await initializeSample(sampleStore);
+  const sampleServices = createSampleServices(sampleStore);
   const calls = [];
   const services = {
     health: async () => [],
@@ -76,8 +86,15 @@ async function fixture(t, overrides = {}, token = "") {
     ...configFromEnv({}),
     apiToken: token,
     reviewer: "Configured investigator",
+    ...configOverrides,
   };
-  const server = createApp({ config, store, services }).listen(0, "127.0.0.1");
+  const server = createApp({
+    config,
+    store,
+    services,
+    sampleStore,
+    sampleServices,
+  }).listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(async () => {
     server.closeAllConnections();
@@ -96,7 +113,7 @@ async function fixture(t, overrides = {}, token = "") {
     });
     return { status: response.status, data: await response.json() };
   };
-  return { store, services, api, calls, directory, base };
+  return { store, services, sampleStore, api, calls, directory, base };
 }
 
 test("synthetic batch has directed counterparties, valid unique IDs and a bounded ring", () => {
@@ -147,6 +164,171 @@ test("table search, filter and numeric sort never mutate source payments", () =>
   );
 });
 
+test("filtered CSV retains mode provenance, escapes spreadsheet formulas and preserves source rows", () => {
+  const rows = [{ ...payments[0], source_account_id: "=unsafe,cell" }];
+  const original = JSON.stringify(rows);
+  const csv = paymentsCsv(rows, "sample-stream");
+  assert.match(csv, /^"data_mode","event_id"/);
+  assert.match(csv, /"sample-stream"/);
+  assert.match(csv, /"'=unsafe,cell"/);
+  assert.equal(csv.split("\r\n").length, 2);
+  assert.equal(JSON.stringify(rows), original);
+});
+
+test("BI aggregates conserve payment count and volume across shares, intervals and heatmap cells", () => {
+  const original = JSON.stringify(payments);
+  const result = paymentAnalytics(payments);
+  assert.equal(
+    result.channels.reduce((sum, channel) => sum + channel.count, 0),
+    payments.length,
+  );
+  assert.equal(
+    result.intervals.reduce((sum, interval) => sum + interval.count, 0),
+    payments.length,
+  );
+  assert.equal(
+    result.intervals.reduce((sum, interval) => sum + interval.amount, 0),
+    result.totalAmount,
+  );
+  assert.ok(
+    Math.abs(
+      result.channels.reduce((sum, channel) => sum + channel.share, 0) - 100,
+    ) < 0.000001,
+  );
+  assert.equal(
+    result.intervals
+      .flatMap((interval) => Object.values(interval.channels))
+      .reduce((sum, count) => sum + count, 0),
+    payments.length,
+  );
+  assert.equal(result.intervals.at(-1).count, 3);
+  const sameTime = paymentAnalytics(
+    payments.map((payment) => ({
+      ...payment,
+      event_time: payments[0].event_time,
+    })),
+  );
+  assert.equal(sameTime.intervals[0].count, payments.length);
+  const empty = paymentAnalytics([]);
+  assert.equal(empty.totalAmount, 0);
+  assert.ok(
+    empty.intervals.every(
+      (interval) => interval.from === null && interval.count === 0,
+    ),
+  );
+  assert.ok(empty.channels.every((channel) => channel.share === 0));
+  assert.equal(JSON.stringify(payments), original);
+});
+
+test("sample screening honors exact counterparty and volume thresholds", () => {
+  assert.equal(sampleAlerts(payments).length, 2);
+  const batch = payments
+    .filter((payment) => payment.source_account_id === "SYN-A100")
+    .slice(0, 3);
+  assert.equal(
+    sampleAlerts(batch.map((payment) => ({ ...payment, amount: 3000 }))).length,
+    0,
+  );
+  assert.equal(
+    sampleAlerts(batch.map((payment) => ({ ...payment, amount: 10000 / 3 })))
+      .length,
+    1,
+  );
+  assert.equal(
+    sampleAlerts(
+      batch.slice(0, 2).map((payment) => ({ ...payment, amount: 20000 })),
+    ).length,
+    0,
+  );
+  assert.equal(
+    sampleAlerts(
+      batch.map((payment, index) => ({
+        ...payment,
+        event_time: `2026-12-30T12:0${index}:30.000Z`,
+      })),
+    ).length,
+    0,
+  );
+});
+
+test("live is default and sample walkthrough cannot mutate or invoke live services", async (t) => {
+  const { api, store, sampleStore, calls } = await fixture(t);
+  const sampleHeader = { "X-Axon-Data-Mode": "sample" };
+  assert.equal((await api("/state")).data.data_mode, "live");
+  const sample = await api("/state", undefined, sampleHeader);
+  assert.equal(sample.data.payments.length, 24);
+  assert.equal(sample.data.alerts.length, 2);
+  const drafted = await api(
+    "/cases/draft",
+    { alert_id: sample.data.alerts[0].alert_id },
+    sampleHeader,
+  );
+  assert.equal(drafted.status, 201);
+  assert.equal(drafted.data.data_mode, "sample");
+  assert.match(drafted.data.narrative, /SAMPLE DEMO CASE/);
+  assert.match(drafted.data.model, /not an AI model/);
+  assert.equal(
+    (
+      await api(
+        `/cases/${drafted.data.case_id}/approve`,
+        { note: "Reviewed the isolated sample case." },
+        sampleHeader,
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
+    (
+      await api(`/cases/${drafted.data.case_id}/approve`, {
+        note: "Must not approve across data modes.",
+      })
+    ).status,
+    404,
+  );
+  assert.equal(store.snapshot().cases.length, 0);
+  assert.equal(sampleStore.snapshot().cases[0].status, "approved");
+  assert.deepEqual(calls, []);
+  const generated = (await api("/payments/preview", {}, sampleHeader)).data
+    .payments;
+  assert.equal(
+    (await api("/payments/publish", { payments: generated }, sampleHeader)).data
+      .accepted,
+    24,
+  );
+  assert.equal(
+    (await api("/state", undefined, sampleHeader)).data.payments.length,
+    48,
+  );
+  assert.equal((await api("/state")).data.payments.length, 0);
+  assert.deepEqual(calls, []);
+  assert.equal(
+    (await api("/state", undefined, { "X-Axon-Data-Mode": "invalid" })).status,
+    400,
+  );
+});
+
+test("sample mode can be disabled or explicitly selected at startup without fallback", async (t) => {
+  const disabled = await fixture(t, {}, "", { allowSampleMode: false });
+  assert.equal((await disabled.api("/state")).data.sample_available, false);
+  assert.equal(
+    (await disabled.api("/state", undefined, { "X-Axon-Data-Mode": "sample" }))
+      .status,
+    503,
+  );
+  const sample = await fixture(t, {}, "", { dataMode: "sample" });
+  assert.equal((await sample.api("/state")).data.data_mode, "sample");
+  assert.equal(configFromEnv({}).dataMode, "live");
+  assert.throws(() => configFromEnv({ DATA_MODE: "other" }), /DATA_MODE/);
+  assert.throws(
+    () => configFromEnv({ DATA_MODE: "sample", ALLOW_SAMPLE_MODE: "false" }),
+    /Sample startup/,
+  );
+  assert.throws(
+    () => configFromEnv({ ALLOW_SAMPLE_MODE: "invalid" }),
+    /ALLOW_SAMPLE_MODE/,
+  );
+});
+
 test("unconfigured live services fail visibly without substituting fake data", async (t) => {
   const { api, store } = await fixture(t, {
     publish: async () => {
@@ -174,6 +356,29 @@ test("setup guide API returns the JSON contract expected by the app", async (t) 
   assert.match(result.data.markdown, /^# Set up, integrate and run/);
   assert.match(result.data.markdown, /Cloudera Streams Messaging \(CSM\)/);
   assert.match(result.data.markdown, /Cloudera Streaming Analytics \(CSA\)/);
+});
+
+test("formatted guide section links match headings and ignore fenced examples", () => {
+  const sections = guideSections(
+    "## 3. Streams Messaging (CSM)\n```text\n## Not a section\n```\n## References",
+  );
+  assert.deepEqual(sections, [
+    {
+      title: "3. Streams Messaging (CSM)",
+      id: sectionId("3. Streams Messaging (CSM)"),
+    },
+    { title: "References", id: sectionId("References") },
+  ]);
+});
+
+test("integration artifact downloads are limited to public configuration templates", async (t) => {
+  const { api } = await fixture(t);
+  const result = await api("/artifacts/flink-detection.sql");
+  assert.equal(result.status, 200);
+  assert.equal(result.data.name, "flink-detection.sql");
+  assert.match(result.data.content, /\$\{KAFKA_BROKERS\}/);
+  assert.equal((await api("/artifacts/.env")).status, 404);
+  assert.equal((await api("/artifacts/%2E%2E%2F.env")).status, 404);
 });
 
 test("full orchestration requires graph enrichment before agent draft and persists human approval", async (t) => {

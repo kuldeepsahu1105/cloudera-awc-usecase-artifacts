@@ -10,7 +10,10 @@ PuppyGraph is a **core analysis stage**, not just a visualization. Every case
 draft requires graph enrichment. The installed default is an explicitly labeled
 local dummy, as authorized until PuppyGraph is deployed from AWC Marketplace.
 Set `GRAPH_PROVIDER=puppygraph` to use the native Gremlin adapter after deployment.
-There is **no dummy fallback** for Kafka, Flink, Harmony, Trino or Agent Studio.
+**Live AWC is the default** and has no dummy fallback for Kafka, Flink, Harmony,
+Trino or Agent Studio. Explicit **Sample demo** mode is a separate, local
+walkthrough with sample payments/signals, dummy graph and a clearly labeled
+deterministic case template (not AI output).
 
 ## Run locally
 
@@ -25,7 +28,7 @@ npm run build
 npm start
 ```
 
-Open <http://127.0.0.1:4310>. Click **Generate batch** for 24 **unsent synthetic**
+Open <http://127.0.0.1:4310>. Live mode opens by default. Click **Generate batch** for 24 **unsent synthetic**
 payment events, charts, dummy cycle enrichment and the interactive data table.
 Search, filtering, sorting, page size, pagination and selection affect only the
 view, never source records or which batch is published. The graph displays at
@@ -33,13 +36,29 @@ most 12 accounts; the analysis is bounded separately.
 Use **Collapse pane / Expand left pane** to switch navigation density; narrow
 screens begin collapsed and can open the full pane on demand.
 
-Without AWC credentials, event staging and the authorized dummy graph work, but
-publishing, stream detection and AI drafting remain unavailable. Missing access
-is shown in **AWC connections**, not disguised as a live demo.
+Without AWC credentials, **Live AWC** publishing, detection and AI drafting remain
+unavailable. Select **Sample demo** explicitly for a complete local walkthrough:
+inspect sample payments/signals, analyze links, create a sample draft, then approve
+it. Sample state is persisted separately under `DATA_DIR/sample/`; switching back
+to Live never shows sample cases or counts. There is no automatic failover.
+
+Export the filtered table as CSV, or download a case and its evidence as JSON.
+Exports preserve mode provenance and never modify source records.
+
+Detection overview includes source-level USD channel bars/share donut, event-time
+counts and volume trend, and channel-by-interval count heatmap. These aggregate
+the selected source before table filters; no forecast or simulated live metrics
+are shown. Payment events is a separate ledger explorer with its own heading.
+Navigation, chart values, graph accounts and publish controls have visible
+hover/focus help; Escape dismisses tooltips, and tapping accounts pins details.
 
 **[Complete AWC setup, engine/blueprint integration and run guide](docs/AWC_SETUP.md)**
 
 **[Implementation and verified/unverified integration status](docs/IMPLEMENTATION.md)**
+
+The in-app setup guide renders headings, tables, code examples and the architecture
+flow, with section navigation, Markdown download and protected downloads of the
+integration templates. It is not a raw Markdown text pane.
 
 Automatic AWC access-key exchange and server-side token renewal are the default.
 JWT is an explicitly selected alternative. All startup/integration inputs come

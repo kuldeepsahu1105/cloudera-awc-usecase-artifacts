@@ -4,8 +4,9 @@
 > synthetic payment generator, core PuppyGraph enrichment and investigator review
 > workflow are in [`mule-ring-demo/`](mule-ring-demo/). See the
 > [AWC engine setup, integration and run guide](mule-ring-demo/docs/AWC_SETUP.md).
-> Live-service readiness is reported explicitly; PuppyGraph alone may use the
-> authorized dummy provider until its Marketplace deployment.
+> Live AWC is the default, with explicit service readiness and the authorized
+> dummy PuppyGraph until its Marketplace deployment. An explicitly selected,
+> isolated Sample demo also supports the complete offline investigator workflow.
 
 An end-to-end analytics pipeline on **Cloudera Anywhere Cloud (AWC)** that turns raw bank branch and call-center data into governed tables, scheduled summaries, BI dashboards and AI-assisted insights.
 

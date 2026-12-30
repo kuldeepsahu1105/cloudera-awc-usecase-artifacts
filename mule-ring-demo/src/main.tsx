@@ -35,6 +35,11 @@ import type {
 } from "./types";
 import { PaymentsTable, money } from "./PaymentsTable";
 import { Graph } from "./Graph";
+import { Runbook } from "./Runbook";
+import { downloadText } from "./download";
+import { Tooltip } from "./Tooltip";
+import { paymentAnalytics } from "./analytics";
+import { ChannelShare, PaymentTrends } from "./PaymentTrends";
 import "./styles.css";
 
 const empty: State = {
@@ -45,14 +50,25 @@ const empty: State = {
   reviewer: "",
 };
 type Tab = "overview" | "payments" | "cases" | "connections";
+const pageTitles: Record<Tab, string> = {
+  overview: "Detection overview",
+  payments: "Payment events",
+  cases: "Investigator case files",
+  connections: "AWC connections",
+};
 const serviceIcons = [Radio, Activity, Database, Server, Network, Sparkles];
 
 function App() {
   const [tab, setTab] = useState<Tab>("overview");
+  useEffect(() => {
+    document.title = `${pageTitles[tab]} | Project Axon`;
+  }, [tab]);
+  const [mode, setMode] = useState<"live" | "sample" | null>(null);
+  const sample = mode === "sample";
   const [state, setState] = useState<State>(empty);
   const [services, setServices] = useState<Service[]>([]);
   const [preview, setPreview] = useState<Payment[]>([]);
-  const [source, setSource] = useState<"staged" | "stream">("staged");
+  const [source, setSource] = useState<"staged" | "stream">("stream");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
@@ -64,6 +80,7 @@ function App() {
   const [note, setNote] = useState("");
   const [graph, setGraph] = useState<GraphResult>();
   const [graphPayments, setGraphPayments] = useState<Payment[]>([]);
+  const [graphSource, setGraphSource] = useState("");
   const [guide, setGuide] = useState("");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => window.matchMedia("(max-width: 900px)").matches,
@@ -82,6 +99,7 @@ function App() {
         headers: {
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(mode ? { "X-Axon-Data-Mode": mode } : {}),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
@@ -90,7 +108,7 @@ function App() {
         throw new Error(result.error || `Request failed (${response.status}).`);
       return result as T;
     },
-    [token],
+    [token, mode],
   );
   const refresh = useCallback(async () => {
     const result = await api<State>("/state");
@@ -101,7 +119,10 @@ function App() {
     const load = async () => {
       try {
         const result = await api<State>("/state");
-        if (active) setState(result);
+        if (active) {
+          setState(result);
+          if (mode === null && result.data_mode) setMode(result.data_mode);
+        }
       } catch (problem) {
         if (active)
           setError(
@@ -120,6 +141,47 @@ function App() {
       clearInterval(timer);
     };
   }, [api]);
+  function changeMode(next: "live" | "sample") {
+    setMode(next);
+    setState(empty);
+    setServices([]);
+    setPreview([]);
+    setGraph(undefined);
+    setGraphPayments([]);
+    setGraphSource("");
+    setSource("stream");
+    setAlertId("");
+    setActiveCase("");
+    setNote("");
+    setError("");
+    setChecked("");
+    setNotice(
+      next === "sample"
+        ? "Sample demo selected. Local fixtures and sample case drafts are isolated from live AWC."
+        : "Live AWC selected. Missing integrations remain unavailable; no sample fallback.",
+    );
+  }
+  useEffect(() => {
+    const alert = state.alerts[0];
+    if (!sample || !alert) return;
+    let active = true;
+    api<{ graph: GraphResult; payments: Payment[] }>(
+      `/alerts/${encodeURIComponent(alert.alert_id)}/graph`,
+    )
+      .then((result) => {
+        if (active) {
+          setGraph(result.graph);
+          setGraphPayments(result.payments);
+          setGraphSource("Local sample evidence");
+        }
+      })
+      .catch((problem) => {
+        if (active) setError(problem.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [sample, state.alerts[0]?.alert_id, api]);
   useEffect(() => {
     let active = true;
     api<{ checked_at: string; services: Service[] }>("/health")
@@ -158,6 +220,7 @@ function App() {
       setSource("staged");
       setGraph(undefined);
       setGraphPayments(result.payments);
+      setGraphSource("Unsent synthetic staging");
       const analysis = await api<GraphResult>("/graph/preview", {
         payments: result.payments,
         account_id: "SYN-A100",
@@ -173,13 +236,22 @@ function App() {
       setGuide(result.markdown);
       setTab("connections");
     });
+  const downloadArtifact = (name: string) =>
+    action("artifact", async () => {
+      const result = await api<{ name: string; content: string }>(
+        `/artifacts/${encodeURIComponent(name)}`,
+      );
+      downloadText(result.name, result.content);
+    });
   const publish = () =>
     action("publish", async () => {
       const result = await api<{ accepted: number }>("/payments/publish", {
         payments: preview,
       });
       setNotice(
-        `${result.accepted} payments acknowledged by Kafka. Waiting for the actual consumer and Flink alerts.`,
+        sample
+          ? `${result.accepted} payments added to the isolated sample demo. Local screening updated; no AWC calls were made by this action.`
+          : `${result.accepted} payments acknowledged by Kafka. Waiting for the actual consumer and Flink alerts.`,
       );
       setSource("stream");
       await refresh();
@@ -203,6 +275,7 @@ function App() {
       );
       setGraph(result.graph);
       setGraphPayments(result.payments);
+      setGraphSource(sample ? "Local sample evidence" : "Lakehouse evidence");
       setNotice(
         `Graph enrichment complete for ${selectedAlert.account_id}. Provider: ${result.graph.provider}; ${result.graph.cycles.length} bounded cycles. Case drafting re-runs this core step.`,
       );
@@ -216,7 +289,9 @@ function App() {
       setActiveCase(result.case_id);
       setTab("cases");
       setNotice(
-        "Agent draft saved with its Lakehouse evidence and Harmony metadata. Human review is required.",
+        sample
+          ? "Sample template draft saved. This is not an Agent Studio response. Practice the investigator approval step."
+          : "Agent draft saved with its Lakehouse evidence and Harmony metadata. Human review is required.",
       );
       await refresh();
     });
@@ -229,34 +304,17 @@ function App() {
   const streamsConnected = services.some(
     (service) => service.id === "streams" && service.state === "connected",
   );
-  const channels = ["mobile", "web", "branch"];
+  const analytics = useMemo(() => paymentAnalytics(displayed), [displayed]);
   const maxAmount = Math.max(
     1,
-    ...channels.map((channel) =>
-      displayed
-        .filter((payment) => payment.channel === channel)
-        .reduce((sum, payment) => sum + payment.amount, 0),
-    ),
+    ...analytics.channels.map((channel) => channel.amount),
   );
   const publishDisabled =
     !preview.length ||
     !!busy ||
-    !streamsConnected ||
+    (!sample && !streamsConnected) ||
     preview.some((payment) => state.published.includes(payment.event_id));
-  const counts = useMemo(() => {
-    const times = displayed.map((payment) => Date.parse(payment.event_time));
-    const start = Math.min(...times),
-      end = Math.max(...times);
-    const buckets: number[] = Array(8).fill(0);
-    for (const time of times)
-      buckets[
-        Math.min(
-          7,
-          Math.floor(((time - start) / Math.max(1, end - start + 1)) * 8),
-        )
-      ]++;
-    return buckets;
-  }, [displayed]);
+  const counts = analytics.intervals.map((interval) => interval.count);
 
   return (
     <div className={`app-shell${sidebarCollapsed ? " sidebar-collapsed" : ""}`}>
@@ -278,23 +336,31 @@ function App() {
             <small>AWC INTELLIGENCE</small>
           </span>
         </a>
-        <button
-          className="sidebar-toggle"
-          aria-label={
-            sidebarCollapsed ? "Expand left pane" : "Collapse left pane"
+        <Tooltip
+          side="right"
+          content={
+            sidebarCollapsed
+              ? "Expand navigation to show workspace names and setup links."
+              : "Collapse navigation to give charts and tables more room."
           }
-          title={sidebarCollapsed ? "Expand left pane" : "Collapse left pane"}
-          aria-expanded={!sidebarCollapsed}
-          aria-controls="investigation-sidebar"
-          onClick={() => setSidebarCollapsed((value) => !value)}
         >
-          {sidebarCollapsed ? (
-            <PanelLeftOpen size={18} />
-          ) : (
-            <PanelLeftClose size={18} />
-          )}
-          <span>Collapse pane</span>
-        </button>
+          <button
+            className="sidebar-toggle"
+            aria-label={
+              sidebarCollapsed ? "Expand left pane" : "Collapse left pane"
+            }
+            aria-expanded={!sidebarCollapsed}
+            aria-controls="investigation-sidebar"
+            onClick={() => setSidebarCollapsed((value) => !value)}
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen size={18} />
+            ) : (
+              <PanelLeftClose size={18} />
+            )}
+            <span>Collapse pane</span>
+          </button>
+        </Tooltip>
         <div className="workspace-label">INVESTIGATION WORKSPACE</div>
         <nav aria-label="Main navigation">
           {(
@@ -303,29 +369,45 @@ function App() {
                 id: "overview",
                 icon: LayoutDashboard,
                 text: "Detection overview",
+                help: "Inspect screening signals, account links and payment activity.",
               },
-              { id: "payments", icon: Activity, text: "Payment events" },
-              { id: "cases", icon: FileCheck2, text: "Investigator cases" },
+              {
+                id: "payments",
+                icon: Activity,
+                text: "Payment events",
+                help: "Search, filter and export payment records without changing the source.",
+              },
+              {
+                id: "cases",
+                icon: FileCheck2,
+                text: "Investigator cases",
+                help: "Review evidence, record an investigator decision and download a case file.",
+              },
               {
                 id: "connections",
                 icon: SlidersHorizontal,
                 text: "AWC connections",
+                help: "Check real service readiness and read the setup runbook.",
               },
             ] as const
           ).map((item) => (
-            <button
+            <Tooltip
               key={item.id}
-              title={item.text}
-              aria-current={tab === item.id ? "page" : undefined}
-              onClick={() => setTab(item.id)}
-              className={tab === item.id ? "nav-item active" : "nav-item"}
+              side="right"
+              content={`${item.text}: ${item.help}`}
             >
-              <item.icon size={18} />
-              {item.text}
-              {item.id === "cases" && (
-                <span className="nav-count">{state.cases.length}</span>
-              )}
-            </button>
+              <button
+                aria-current={tab === item.id ? "page" : undefined}
+                onClick={() => setTab(item.id)}
+                className={tab === item.id ? "nav-item active" : "nav-item"}
+              >
+                <item.icon size={18} />
+                {item.text}
+                {item.id === "cases" && (
+                  <span className="nav-count">{state.cases.length}</span>
+                )}
+              </button>
+            </Tooltip>
           ))}
         </nav>
         <div className="sidebar-pipeline">
@@ -376,28 +458,22 @@ function App() {
         <header className="topbar">
           <div className="breadcrumbs">
             Financial crime analytics<span>/</span>
-            <strong>Mule-account detection</strong>
+            <strong>{pageTitles[tab]}</strong>
           </div>
           <span className="environment">
             <span className="status-dot" />
-            Synthetic payments only
+            {sample
+              ? "Sample demo · local fixtures"
+              : "Live AWC · synthetic payments"}
           </span>
         </header>
         <div className="main-content">
           <div className="page-heading">
             <div>
-              <h1>
-                {tab === "overview"
-                  ? "Mule ring intelligence"
-                  : tab === "payments"
-                    ? "Payment events"
-                    : tab === "cases"
-                      ? "Investigator case files"
-                      : "AWC connections"}
-              </h1>
+              <h1>{pageTitles[tab]}</h1>
               <p>
                 {tab === "overview"
-                  ? "Follow the money. Connect the accounts. Keep the decision human."
+                  ? "Review screening signals, trace account links and prepare an investigation brief."
                   : tab === "payments"
                     ? "Explore event records without changing the underlying payment data."
                     : tab === "cases"
@@ -438,18 +514,46 @@ function App() {
               </button>
             </div>
           )}
+          <div className="mode-selector">
+            <div>
+              <strong>Data mode</strong>
+              <span>
+                Live is the default. Demo data is always an explicit choice.
+              </span>
+            </div>
+            <div className="segmented" aria-label="Data mode">
+              <button
+                disabled={!!busy}
+                aria-pressed={!sample}
+                onClick={() => changeMode("live")}
+              >
+                <Radio size={14} />
+                Live AWC
+              </button>
+              <button
+                disabled={!!busy || state.sample_available === false}
+                aria-pressed={sample}
+                onClick={() => changeMode("sample")}
+              >
+                <Play size={14} />
+                Sample demo
+              </button>
+            </div>
+          </div>
           <div className="integration-banner">
             <CircleAlert size={18} />
             <div>
               <strong>
-                {connected === 4
-                  ? "Core data service checks passed"
-                  : "Live integration is not yet verified"}
+                {sample
+                  ? "Sample demo mode — not live AWC"
+                  : connected === 4
+                    ? "Core data service checks passed"
+                    : "Live integration is not yet verified"}
               </strong>
               <span>
-                {connected}/4 data services connected or verified. Agent
-                invocation is verified only by a saved draft. PuppyGraph is an
-                authorized dummy.
+                {sample
+                  ? "Payments, screening, metadata and case drafting use labeled local examples. Sample approvals and records are stored separately from live data."
+                  : `${connected}/4 data services connected or verified. Agent invocation is verified only by a saved draft. PuppyGraph provider is shown with each graph result.`}
               </span>
             </div>
             <button onClick={() => setTab("connections")}>
@@ -461,17 +565,23 @@ function App() {
             <>
               <div className="metrics-strip">
                 <div>
-                  <span>Streamed payments</span>
+                  <span>
+                    {sample ? "Sample payments" : "Streamed payments"}
+                  </span>
                   <strong>{state.payments.length.toLocaleString()}</strong>
                   <small>
                     <Radio size={12} />
-                    Kafka-consumed records
+                    {sample ? "Local sample records" : "Kafka-consumed records"}
                   </small>
                 </div>
                 <div>
                   <span>Flagged patterns</span>
                   <strong>{state.alerts.length}</strong>
-                  <small>From Streaming Analytics</small>
+                  <small>
+                    {sample
+                      ? "Local reference screening"
+                      : "From Streaming Analytics"}
+                  </small>
                 </div>
                 <div>
                   <span>Under investigation</span>
@@ -499,11 +609,17 @@ function App() {
               </div>
               <div className="data-controls">
                 <div>
-                  <h2>Payment activity</h2>
+                  <h2>
+                    {tab === "payments"
+                      ? "Payment event explorer"
+                      : "Payment activity behind signals"}
+                  </h2>
                   <p>
                     {source === "staged"
                       ? "Unsent synthetic staging · not a live AWC stream"
-                      : "Kafka-consumed synthetic events · most recent 5,000 retained"}
+                      : sample
+                        ? "Sample payment fixture · not Kafka or Trino"
+                        : "Kafka-consumed synthetic events · most recent 5,000 retained"}
                   </p>
                 </div>
                 <div className="actions">
@@ -518,7 +634,7 @@ function App() {
                       aria-pressed={source === "stream"}
                       onClick={() => setSource("stream")}
                     >
-                      AWC stream
+                      {sample ? "Sample records" : "AWC stream"}
                     </button>
                   </div>
                   <button
@@ -529,24 +645,44 @@ function App() {
                     <Play size={14} />
                     {busy === "generate" ? "Generating..." : "Generate batch"}
                   </button>
-                  <button
-                    className="primary-button"
-                    disabled={publishDisabled}
-                    title={
-                      !streamsConnected
-                        ? "Configure Streams Messaging before publishing."
-                        : "Publish the full synthetic batch, unaffected by table filters."
+                  <Tooltip
+                    content={
+                      sample
+                        ? !preview.length
+                          ? "Generate a synthetic batch first, then add all 24 events to the isolated sample store."
+                          : "Add the entire staged batch to local sample records and run reference screening. No AWC calls."
+                        : !streamsConnected
+                          ? "Publishing is unavailable until Streams Messaging is connected. Configure and refresh AWC connections, or explicitly select Sample demo."
+                          : !preview.length
+                            ? "Generate a synthetic batch before publishing."
+                            : "Publish the entire staged batch to Kafka. Table filters never change the batch."
                     }
-                    onClick={publish}
                   >
-                    <Send size={14} />
-                    {busy === "publish" ? "Publishing..." : "Publish to AWC"}
-                  </button>
+                    <button
+                      className="primary-button"
+                      aria-disabled={publishDisabled}
+                      onClick={() => {
+                        if (!publishDisabled) void publish();
+                      }}
+                    >
+                      <Send size={14} />
+                      {busy === "publish"
+                        ? "Processing..."
+                        : sample
+                          ? "Add to sample"
+                          : "Publish to AWC"}
+                    </button>
+                  </Tooltip>
                 </div>
               </div>
               {tab === "overview" && (
                 <div className="analytics-grid">
-                  <Graph payments={graphPayments} result={graph} />
+                  <Graph
+                    key={mode}
+                    payments={graphPayments}
+                    result={graph}
+                    source={graphSource}
+                  />
                   <div className="charts-column">
                     <section className="panel distribution">
                       <div className="section-heading">
@@ -555,69 +691,91 @@ function App() {
                           <p>
                             {source === "staged"
                               ? "Staged example"
-                              : "Consumed events"}{" "}
+                              : sample
+                                ? "Sample records"
+                                : "Consumed events"}{" "}
                             · USD
                           </p>
                         </div>
                         <span className="chart-total">
-                          {money(
-                            displayed.reduce(
-                              (sum, payment) => sum + payment.amount,
-                              0,
-                            ),
-                          )}
+                          {money(analytics.totalAmount)}
                         </span>
                       </div>
-                      <div
-                        className="bar-chart"
-                        role="img"
-                        aria-label={`Payment volume by channel. ${channels.map((channel) => `${channel}: ${money(displayed.filter((payment) => payment.channel === channel).reduce((sum, payment) => sum + payment.amount, 0))}`).join(". ")}`}
-                      >
-                        {channels.map((channel) => {
-                          const amount = displayed
-                            .filter((payment) => payment.channel === channel)
-                            .reduce((sum, payment) => sum + payment.amount, 0);
-                          return (
-                            <div className="bar-row" key={channel}>
-                              <div>
-                                <span>{channel}</span>
-                                <strong>{money(amount)}</strong>
-                              </div>
-                              <div className="bar-track">
-                                <span
-                                  style={{
-                                    width: `${(amount / maxAmount) * 100}%`,
-                                  }}
-                                />
-                              </div>
-                            </div>
-                          );
-                        })}
+                      <div className="channel-distribution">
+                        <ChannelShare analytics={analytics} />
+                        <div
+                          className="bar-chart"
+                          role="group"
+                          aria-label={`Payment volume by channel. ${analytics.channels.map((channel) => `${channel.channel}: ${money(channel.amount)}`).join(". ")}`}
+                        >
+                          {analytics.channels.map(
+                            ({ channel, amount, count }) => {
+                              return (
+                                <Tooltip
+                                  key={channel}
+                                  content={`${channel}: ${money(amount)} across ${count} source payments. ${source === "staged" ? "Unsent staging" : sample ? "Local sample data" : "Kafka-consumed synthetic data"}.`}
+                                >
+                                  <div
+                                    className="bar-row"
+                                    tabIndex={0}
+                                    role="img"
+                                    aria-label={`${channel} payment volume: ${money(amount)}`}
+                                  >
+                                    <div>
+                                      <span>{channel}</span>
+                                      <strong>{money(amount)}</strong>
+                                    </div>
+                                    <div className="bar-track">
+                                      <span
+                                        style={{
+                                          width: `${(amount / maxAmount) * 100}%`,
+                                        }}
+                                      />
+                                    </div>
+                                  </div>
+                                </Tooltip>
+                              );
+                            },
+                          )}
+                        </div>
                       </div>
                     </section>
                     <section className="panel activity-chart">
                       <div className="section-heading">
                         <div>
                           <h2>Payment distribution</h2>
-                          <p>8 equal time intervals across displayed events</p>
+                          <p>8 equal event-time intervals from the source</p>
                         </div>
                         <Activity size={18} />
                       </div>
                       <div
                         className="histogram"
-                        role="img"
+                        role="group"
                         aria-label={`Payment counts in successive intervals: ${counts.join(", ")}`}
                       >
                         {counts.map((count, index) => (
-                          <div key={index}>
-                            <span className="histogram-value">{count}</span>
+                          <Tooltip
+                            key={index}
+                            content={
+                              displayed.length
+                                ? `Interval ${index + 1}: ${count} payments, approximately ${new Date(analytics.intervals[index].from!).toLocaleString()} to ${new Date(analytics.intervals[index].to!).toLocaleString()}. Counts use source events, not simulated live traffic.`
+                                : `Interval ${index + 1}: no payment events. Generate staging data, select Sample demo or connect the live stream.`
+                            }
+                          >
                             <div
-                              style={{
-                                height: `${(count / Math.max(1, ...counts)) * 62}px`,
-                              }}
-                            />
-                            <small>{index + 1}</small>
-                          </div>
+                              tabIndex={0}
+                              role="img"
+                              aria-label={`Interval ${index + 1}: ${count} payments`}
+                            >
+                              <span className="histogram-value">{count}</span>
+                              <div
+                                style={{
+                                  height: `${(count / Math.max(1, ...counts)) * 62}px`,
+                                }}
+                              />
+                              <small>{index + 1}</small>
+                            </div>
+                          </Tooltip>
                         ))}
                       </div>
                       <div className="chart-note">
@@ -627,13 +785,28 @@ function App() {
                   </div>
                 </div>
               )}
+              {tab === "overview" && (
+                <PaymentTrends
+                  analytics={analytics}
+                  source={
+                    source === "staged"
+                      ? "Unsent staging"
+                      : sample
+                        ? "Local sample"
+                        : "Kafka-consumed synthetic data"
+                  }
+                />
+              )}
               <PaymentsTable
-                key={source}
+                key={`${mode}-${source}`}
+                dataMode={`${sample ? "sample" : "live"}-${source}`}
                 rows={displayed}
                 title={
                   source === "staged"
                     ? "Synthetic payment staging"
-                    : "Streamed payment events"
+                    : sample
+                      ? "Sample payment events"
+                      : "Streamed payment events"
                 }
                 source={
                   source === "staged"
@@ -677,8 +850,9 @@ function App() {
                       </div>
                       <div className="queue-footer">
                         <span>
-                          Draft path: Lakehouse + Harmony → core graph
-                          enrichment → Agent Studio.
+                          {sample
+                            ? "Sample path: local evidence → dummy graph → labeled sample case template."
+                            : "Draft path: Lakehouse + Harmony → core graph enrichment → Agent Studio."}
                         </span>
                         <div className="actions">
                           <button
@@ -708,10 +882,15 @@ function App() {
                     <div className="empty-inline">
                       <ShieldCheck size={25} />
                       <div>
-                        <h3>No stream alerts received</h3>
+                        <h3>
+                          {sample
+                            ? "No sample screening signals"
+                            : "No stream alerts received"}
+                        </h3>
                         <p>
-                          Connect Kafka and submit the Flink detection job.
-                          Staged examples do not create fake alerts.
+                          {sample
+                            ? "Generate a synthetic batch and add it to the sample demo."
+                            : "Connect Kafka and submit the Flink detection job. Staged examples do not create fake alerts."}
                         </p>
                       </div>
                     </div>
@@ -751,8 +930,9 @@ function App() {
                     <FileCheck2 size={30} />
                     <h3>No cases yet</h3>
                     <p>
-                      Choose an actual stream alert in Detection overview, then
-                      request an Agent Studio draft.
+                      {sample
+                        ? "Choose a sample screening signal in Detection overview and create a labeled sample draft."
+                        : "Choose an actual stream alert in Detection overview, then request an Agent Studio draft."}
                     </p>
                     <button
                       className="secondary-button"
@@ -779,11 +959,33 @@ function App() {
                           : "Human review required"}
                       </span>
                     </div>
+                    <div className="case-export">
+                      <span className="badge amber">
+                        {caseFile.data_mode === "sample"
+                          ? "Sample demo case"
+                          : "Live AWC case"}
+                      </span>
+                      <button
+                        className="secondary-button"
+                        onClick={() =>
+                          downloadText(
+                            `${caseFile.data_mode || "live"}-${caseFile.case_id}.json`,
+                            JSON.stringify(caseFile, null, 2),
+                            "application/json",
+                          )
+                        }
+                      >
+                        <FileCheck2 size={14} />
+                        Download case & evidence JSON
+                      </button>
+                    </div>
                     <div className="case-provenance">
                       <span>
                         <Database size={15} />
-                        {caseFile.evidence.payments.length} governed evidence
-                        records
+                        {caseFile.evidence.payments.length}{" "}
+                        {sample
+                          ? "sample payment records"
+                          : "governed evidence records"}
                       </span>
                       <span>
                         <Sparkles size={15} />
@@ -854,9 +1056,9 @@ function App() {
                     <FileCheck2 size={46} />
                     <h2>The evidence comes first.</h2>
                     <p>
-                      Agent drafts are generated only after the app retrieves
-                      payment evidence and governed metadata. There is no sample
-                      AI response.
+                      {sample
+                        ? "Sample mode uses a clearly labeled deterministic case template after local evidence and dummy graph analysis. It is not AI output."
+                        : "Live agent drafts require real payment evidence, governed metadata and an actual agent invocation. Select Sample demo for an isolated walkthrough."}
                     </p>
                   </div>
                 )}
@@ -968,10 +1170,13 @@ function App() {
                   : "Read complete CSA / CSM setup runbook"}
               </button>
               {guide && (
-                <details open>
-                  <summary>AWC setup, engine integration and run steps</summary>
-                  <pre>{guide}</pre>
-                </details>
+                <Runbook
+                  markdown={guide}
+                  busy={!!busy}
+                  onArtifact={(name) => {
+                    void downloadArtifact(name);
+                  }}
+                />
               )}
             </section>
           )}

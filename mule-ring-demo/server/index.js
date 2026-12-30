@@ -2,15 +2,24 @@ import { configFromEnv } from "./config.js";
 import { createStore } from "./store.js";
 import { createServices } from "./services.js";
 import { createApp } from "./app.js";
+import { initializeSample, createSampleServices } from "./sample.js";
+import path from "node:path";
 
 const config = configFromEnv();
 const store = await createStore(config.dataDir);
 const services = createServices(config, store);
-const app = createApp({ config, store, services });
+const sampleStore = config.allowSampleMode
+  ? await createStore(path.join(config.dataDir, "sample"))
+  : undefined;
+if (sampleStore) await initializeSample(sampleStore);
+const sampleServices = sampleStore
+  ? createSampleServices(sampleStore)
+  : undefined;
+const app = createApp({ config, store, services, sampleStore, sampleServices });
 const server = app.listen(config.port, config.host, () => {
   console.log(`Axon workbench: http://${config.host}:${config.port}`);
   console.log(
-    "Only PuppyGraph is a dummy. Missing AWC integrations remain explicitly unavailable.",
+    "Live mode never falls back to sample data. Select Sample demo explicitly for the isolated local walkthrough.",
   );
 });
 void services.start();

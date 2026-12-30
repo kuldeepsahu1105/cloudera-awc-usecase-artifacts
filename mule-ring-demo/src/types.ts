@@ -35,6 +35,7 @@ export type GraphResult = {
   limitations: string[];
 };
 export type Case = {
+  data_mode: "live" | "sample";
   case_id: string;
   status: "draft" | "approved";
   created_at: string;
@@ -55,6 +56,8 @@ export type Case = {
   approval?: { reviewer: string; note: string; at: string };
 };
 export type State = {
+  data_mode?: "live" | "sample";
+  sample_available?: boolean;
   payments: Payment[];
   alerts: Alert[];
   cases: Case[];

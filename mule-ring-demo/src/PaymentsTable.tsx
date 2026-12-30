@@ -3,11 +3,13 @@ import {
   ArrowDownUp,
   ChevronLeft,
   ChevronRight,
+  Download,
   Search,
   X,
 } from "lucide-react";
 import type { Payment } from "./types";
-import { paymentView, type SortKey } from "./table";
+import { paymentsCsv, paymentView, type SortKey } from "./table";
+import { downloadText } from "./download";
 
 export const money = (value: number) =>
   new Intl.NumberFormat("en-US", {
@@ -19,10 +21,12 @@ export function PaymentsTable({
   rows,
   title,
   source,
+  dataMode,
 }: {
   rows: Payment[];
   title: string;
   source: string;
+  dataMode: string;
 }) {
   const [search, setSearch] = useState("");
   const [channel, setChannel] = useState("all");
@@ -121,6 +125,20 @@ export function PaymentsTable({
         <button className="text-button" onClick={clear}>
           <X size={14} />
           Clear view
+        </button>
+        <button
+          className="text-button"
+          disabled={!filtered.length}
+          onClick={() =>
+            downloadText(
+              `axon-${dataMode}-filtered-payments.csv`,
+              paymentsCsv(filtered, dataMode),
+              "text/csv;charset=utf-8",
+            )
+          }
+        >
+          <Download size={14} />
+          Export filtered CSV
         </button>
         <span className="selection-count" role="status">
           {selectedCount} selected · view only

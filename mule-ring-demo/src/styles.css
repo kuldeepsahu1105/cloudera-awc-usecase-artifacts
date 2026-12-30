@@ -1555,23 +1555,440 @@ code {
   white-space: normal;
   text-align: left;
 }
-.runbook details {
+.formatted-runbook {
   margin-top: 15px;
   background: #fff;
   border: 1px solid #e1e6ee;
   border-radius: 6px;
   padding: 20px;
 }
-.runbook summary {
+.formatted-runbook > summary {
   cursor: pointer;
   font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
-.runbook pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  line-height: 1.75;
+.formatted-runbook > summary > svg:last-child {
+  margin-left: auto;
+}
+.guide-toolbar {
+  display: flex;
+  gap: 15px;
+  justify-content: space-between;
+  align-items: center;
+  padding: 18px 0;
+  margin-top: 15px;
+  border-top: 1px solid var(--line);
+}
+.guide-toolbar p {
+  color: var(--muted);
   font-size: 12px;
-  max-height: 70vh;
-  overflow: auto;
-  tab-size: 2;
+}
+.guide-layout {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+.guide-contents {
+  display: grid;
+  gap: 8px;
+  position: sticky;
+  top: 20px;
+}
+.guide-contents h3 {
+  margin-bottom: 5px;
+  font-size: 12px;
+}
+.guide-contents a {
+  color: #53677f;
+  font-size: 11px;
+  text-decoration: none;
+  line-height: 1.55;
+  padding: 4px 0;
+}
+.guide-contents a:hover {
+  color: #a63c12;
+  text-decoration: underline;
+}
+.guide-article {
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.guide-article .guide-title {
+  font-size: 23px;
+  margin: 0 0 18px;
+}
+.guide-article h2 {
+  font-size: 19px;
+  margin: 36px 0 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  scroll-margin-top: 20px;
+}
+.guide-article h3 {
+  font-size: 15px;
+  margin: 24px 0 9px;
+}
+.guide-article p {
+  margin: 0 0 14px;
+  max-width: 75ch;
+}
+.guide-article li {
+  margin-bottom: 8px;
+  padding-left: 3px;
+}
+.guide-article ol,
+.guide-article ul {
+  padding-left: 22px;
+  margin: 12px 0 20px;
+}
+.guide-article a {
+  color: #205e9c;
+  text-underline-offset: 3px;
+}
+.guide-article code {
+  font-size: 11px;
+}
+.guide-code-block {
+  margin: 16px 0 22px;
+  background: #f3f6fa;
+  border: 1px solid #dfe6ef;
+  border-radius: 6px;
+  padding: 15px;
+  overflow-x: auto;
+}
+.guide-code-block > code {
+  display: block;
+  white-space: pre;
+  overflow-wrap: normal;
+  color: #304c6c;
+  padding: 0;
+  background: transparent;
+  line-height: 1.75;
+}
+.guide-code-block:has(.guide-architecture) {
+  padding: 0;
+  background: #f8fafc;
+}
+.guide-table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  margin: 16px 0 24px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.guide-article table {
+  white-space: normal;
+  min-width: 420px;
+  font-size: 11px;
+  line-height: 1.7;
+}
+.guide-article th {
+  font-size: 11px;
+  font-weight: 600;
+}
+.guide-article td,
+.guide-article th {
+  padding: 10px 12px;
+  vertical-align: top;
+}
+.guide-article td:first-child,
+.guide-article th:first-child {
+  width: auto;
+  padding: 10px 12px;
+  min-width: 135px;
+}
+.guide-article tbody tr:nth-child(even) {
+  background: #fafbfd;
+}
+.guide-file-link {
+  display: inline-flex;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  color: #205e9c;
+  padding: 0;
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-align: left;
+}
+.guide-file-link svg {
+  flex-shrink: 0;
+}
+.guide-architecture {
+  padding: 18px;
+}
+.guide-architecture h3 {
+  margin: 0 0 18px;
+}
+.guide-architecture ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+}
+.guide-architecture li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+}
+.guide-architecture li > div {
+  background: #fff;
+  border: 1px solid #d9e3ef;
+  border-radius: 5px;
+  padding: 9px 11px;
+}
+.guide-architecture li strong {
+  display: block;
+  font-size: 11px;
+}
+.guide-architecture li span {
+  display: block;
+  font-size: 10px;
+  color: #607086;
+}
+.guide-architecture p {
+  font-size: 11px;
+  color: #53677f;
+  margin-bottom: 0;
+}
+@media (max-width: 1100px) {
+  .guide-layout {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+  .guide-contents {
+    position: static;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-bottom: 15px;
+    border-bottom: 1px solid var(--line);
+  }
+  .guide-contents h3 {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 600px) {
+  .formatted-runbook {
+    padding: 14px;
+  }
+  .guide-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .guide-toolbar .secondary-button {
+    white-space: normal;
+    max-width: 100%;
+  }
+  .guide-contents {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .guide-article .guide-title {
+    font-size: 20px;
+  }
+  .guide-article h2 {
+    font-size: 17px;
+  }
+  .guide-article {
+    font-size: 12px;
+  }
+  .guide-architecture {
+    padding: 12px;
+  }
+}
+.mode-selector {
+  display: flex;
+  justify-content: space-between;
+  gap: 15px;
+  align-items: center;
+  padding: 12px 0 16px;
+}
+.mode-selector strong {
+  display: block;
+  font-size: 12px;
+}
+.mode-selector > div > span {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  margin-top: 3px;
+}
+.mode-selector .segmented button {
+  min-height: 31px;
+  font-size: 11px;
+}
+@media (max-width: 600px) {
+  .mode-selector {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 9px;
+  }
+  .mode-selector .segmented button {
+    flex: 1;
+  }
+}
+.case-export {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 20px;
+}
+.case-export .secondary-button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+.axon-tooltip {
+  position: fixed;
+  z-index: 1000;
+  width: max-content;
+  max-width: min(280px, calc(100vw - 16px));
+  padding: 10px 12px;
+  border: 1px solid #61758e;
+  border-radius: 5px;
+  background: #172439;
+  color: #fff;
+  box-shadow: 0 5px 16px #0f172a30;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.55;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.bar-row:focus-visible,
+.histogram > div:focus-visible {
+  outline: 2px solid #2168ad;
+  outline-offset: 3px;
+}
+.graph-node:focus-visible .node {
+  stroke: #172439;
+  stroke-width: 3;
+}
+button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.channel-distribution {
+  display: flex;
+  align-items: center;
+  padding: 0 16px 14px;
+  gap: 12px;
+}
+.channel-donut {
+  width: 140px;
+  min-width: 90px;
+  max-width: 38%;
+  height: auto;
+  flex-shrink: 0;
+  overflow: visible;
+}
+.donut-total {
+  fill: #24354b;
+  font-size: 15px;
+  font-weight: 650;
+}
+.donut-caption {
+  fill: #53647a;
+  font-size: 10px;
+}
+.channel-distribution .bar-chart {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+}
+.volume-line {
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 0 10px;
+}
+.volume-line text {
+  font-size: 13px;
+  fill: #53647a;
+}
+.volume-line circle:focus-visible,
+.channel-donut circle:focus-visible {
+  outline: none;
+  stroke: #b94010;
+  stroke-width: 4;
+}
+.trends-grid {
+  margin-bottom: 20px;
+}
+.heatmap-scroll {
+  overflow-x: auto;
+  padding: 4px 18px 10px;
+}
+.heatmap-grid {
+  display: grid;
+  grid-template-columns: 55px repeat(8, minmax(20px, 1fr));
+  gap: 4px;
+  min-width: 250px;
+  align-items: center;
+}
+.heatmap-row {
+  display: contents;
+}
+.heatmap-axis {
+  text-align: center;
+  font-size: 10px;
+  color: #53647a;
+}
+.heatmap-channel {
+  font-size: 11px;
+  text-transform: capitalize;
+  color: #42576c;
+}
+.heatmap-cell {
+  text-align: center;
+  padding: 9px 0;
+  border-radius: 2px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.heatmap-cell:focus-visible {
+  outline: 2px solid #b94010;
+  outline-offset: 1px;
+}
+.heat-0 {
+  background: #f1f5f9;
+  color: #42576c;
+}
+.heat-1 {
+  background: #e2edf8;
+  color: #183a5f;
+}
+.heat-2 {
+  background: #bfd3e8;
+  color: #183a5f;
+}
+.heat-3 {
+  background: #356b9f;
+  color: white;
+}
+.heat-4 {
+  background: #194b7d;
+  color: white;
+}
+@media (max-width: 600px) {
+  .channel-distribution {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .channel-donut {
+    align-self: center;
+    max-width: 70%;
+  }
 }

@@ -49,6 +49,17 @@ export function configFromEnv(env = process.env) {
     }
   }
   const authMode = env.AWC_AUTH_MODE || "access-key";
+  const dataMode = env.DATA_MODE || "live";
+  if (
+    env.ALLOW_SAMPLE_MODE &&
+    !["true", "false"].includes(env.ALLOW_SAMPLE_MODE)
+  )
+    throw new Error("ALLOW_SAMPLE_MODE must be true or false.");
+  const allowSampleMode = env.ALLOW_SAMPLE_MODE !== "false";
+  if (!["live", "sample"].includes(dataMode))
+    throw new Error("DATA_MODE must be live or sample.");
+  if (dataMode === "sample" && !allowSampleMode)
+    throw new Error("Sample startup mode requires ALLOW_SAMPLE_MODE=true.");
   if (!["access-key", "jwt"].includes(authMode))
     throw new Error("AWC_AUTH_MODE must be access-key or jwt.");
   if (
@@ -61,6 +72,8 @@ export function configFromEnv(env = process.env) {
   if (!!env.KAFKA_USERNAME !== !!env.KAFKA_PASSWORD)
     throw new Error("Set both Kafka username and password.");
   return {
+    dataMode,
+    allowSampleMode,
     host,
     port: Number(env.PORT || 4310),
     apiToken: env.APP_API_TOKEN || "",

@@ -48,6 +48,28 @@ independently cleared. Check them before creating storage or querying tables.
 The web app is runnable locally; **a live end-to-end AWC run is not verified**.
 No remaining service is silently emulated.
 
+### Live (default) and explicit Sample demo mode
+
+The app starts in **Live AWC** mode (`DATA_MODE=live`). Missing live services
+remain blocked. It never switches to sample data because a service request fails.
+For an offline demonstration, select **Sample demo** in the data-mode switch.
+This explicitly selected mode uses 24 seeded local payments, a local fan-in/out
+reference detector, illustrative metadata, dummy graph analysis and a
+deterministic **sample case template**, not an AI/Agent Studio response.
+No sample action calls the live-service adapters.
+
+The live cache/cases and sample cache/cases use separate persistent stores
+(`DATA_DIR/workbench.json` and `DATA_DIR/sample/workbench.json`). Approval in one
+mode cannot find or update a case in the other. The sample banner, metrics,
+service statuses, case narrative and exports retain their provenance.
+Existing configured live consumers may continue in the background, but never
+write to the sample store.
+
+Set `ALLOW_SAMPLE_MODE=false` to disable the sample workflow on a deployment.
+Set `DATA_MODE=sample` only when intentionally starting in demo mode.
+Table operations and filtered CSV export affect the view only. Case JSON export
+contains the selected case, provenance and evidence snapshot.
+
 ## 1. Plan the AWC project, blueprints and identities
 
 Use the AWC console's deployed experiences/Marketplace workflow with your
@@ -97,6 +119,7 @@ by Git and excluded from the Docker build.
 | Variables | Purpose |
 |---|---|
 | `HOST`, `PORT`, `DATA_DIR`, `REVIEWER_NAME` | Bind address, port, persistent state and demo reviewer identity |
+| `DATA_MODE`, `ALLOW_SAMPLE_MODE` | Default `live`; explicitly enable/disable isolated local sample walkthrough |
 | `APP_API_TOKEN` | Required for non-loopback binds; browser-session API access, **not** an AWC credential |
 | `AWC_AUTH_MODE` | `access-key` by default; `jwt` only when explicitly selected |
 | `AWC_TOKEN_URL`, `AWC_CLIENT_ID`, `AWC_CLIENT_SECRET` | Server-side client-credential exchange |
@@ -416,8 +439,9 @@ explicit limitations. It must return:
 ```
 
 The adapter must obtain identifiers from the runtime, not fabricate them.
-Inspect and validate generated content before approval. There is no template
-or local-model substitute. Failed or missing invocations create no case.
+Inspect and validate generated content before approval. **Live mode** has no template
+or local-model substitute. Failed or missing invocations create no live case.
+Explicit Sample demo mode uses a labeled deterministic template in its separate store.
 Drafts retain the complete evidence snapshot and graph provenance.
 
 ## 8. Build and run the web app
@@ -455,6 +479,12 @@ For multi-user production, replace the shared demo token/reviewer setting with
 enterprise SSO/RBAC and trusted per-user identity; this app is not that system.
 
 ## 9. Verify the complete demo
+
+For offline rehearsal, first select **Sample demo**, inspect its seeded signals,
+analyze linked accounts, draft the sample case and approve it with a rationale.
+Confirm the narrative says **not Agent Studio output**. Download a case JSON and
+filtered CSV, then switch to **Live AWC** and confirm sample records disappear.
+The following steps verify the actual live integrations:
 
 1. Generate a batch. Verify **unsent synthetic staging**, working charts and the
    dummy graph if selected. This alone is not a live-service demonstration.

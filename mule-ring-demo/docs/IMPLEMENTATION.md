@@ -14,11 +14,15 @@ environment variables; secrets are never compiled into client bundles.
 | `server/graph.js` | Core graph-provider interface, authorized dummy cycle traversal, native TLS Gremlin and optional HTTP bridge |
 | `server/app.js` | API validation, app-token authentication, synthetic staging, orchestration, case drafting and approval |
 | `server/store.js` | Serialized atomic file persistence, event/alert deduplication and guarded draft→approved transition |
+| `server/sample.js` | Explicit opt-in local payment/screening/metadata/template services; separate persistent store and no live-service calls |
+| `src/Tooltip.tsx` | Viewport-bounded portal help on hover, focus and touch; Escape dismissal and hoverable content, outside sidebar/SVG clipping |
+| `src/analytics.ts`, `src/PaymentTrends.tsx` | Source-level volume share, time-bucket USD trend and channel/time count heatmap, with conserved counts/volume and explicit empty states |
 | `src/PaymentsTable.tsx`, `src/table.ts` | View-only search/filter/sort/select/pagination; no source mutation API |
 | `src/Graph.tsx` | Bounded visualization and account inspection, explicitly separate from analysis results |
+| `src/Runbook.tsx`, `src/guide.ts` | Formatted Markdown/GFM documentation, architecture flow, section links and template downloads; raw HTML is not executed |
 | `integrations/` | Flink jobs, Trino catalog/table/views, governance properties and case-agent instructions |
 
-API: `GET /api/state`, `GET /api/health`, `GET /api/guide`,
+API: `GET /api/state`, `GET /api/health`, `GET /api/guide`, `GET /api/artifacts/:name`,
 `POST /api/payments/preview`, `POST /api/payments/publish`,
 `POST /api/graph/preview`, `GET /api/alerts/:id/graph`,
 `POST /api/cases/draft`, `POST /api/cases/:id/approve`.
@@ -63,10 +67,17 @@ common ownership, beneficial ownership, device identity or criminal intent.
 The case prompt includes these limitations. A positive dummy graph result is
 never labeled a native PuppyGraph query.
 
-The UI shows no made-up service metrics. Empty real streams remain empty;
+The UI shows no made-up **live** service metrics. Empty real streams remain empty;
 staging charts are explicitly marked unsent synthetic. Counts of real events
 reflect a bounded app cache. Graph drawing is capped at 12 accounts independently
 of the saved analysis. Table operations never change payment data.
+
+Live is the default. Explicit Sample demo mode is an isolated local walkthrough,
+not an availability fallback. Its signals come from a reference detector and its
+case narrative is a labeled deterministic template, not an AI result. Every case
+records `data_mode`; mode-specific API context prevents cross-mode reads/approval.
+Payment CSV exports identify mode/source, and case JSON retains the evidence
+snapshot and provenance. Sample fixtures are not passed to live adapters.
 
 See [AWC_SETUP.md](AWC_SETUP.md) for engine provisioning, secure configuration,
 deployment, operational limits and the full demo acceptance procedure.

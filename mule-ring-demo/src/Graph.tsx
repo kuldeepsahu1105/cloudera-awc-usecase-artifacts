@@ -1,15 +1,19 @@
 import { useMemo, useState } from "react";
 import type { GraphResult, Payment } from "./types";
 import { money } from "./PaymentsTable";
+import { Tooltip } from "./Tooltip";
 
 export function Graph({
   payments,
   result,
+  source,
 }: {
   payments: Payment[];
   result?: GraphResult;
+  source?: string;
 }) {
   const [selected, setSelected] = useState("");
+  const [hovered, setHovered] = useState("");
   const [zoom, setZoom] = useState(1);
   const graph = useMemo(() => {
     const cycleIds = new Set(result?.cycles.flat() || []);
@@ -45,10 +49,11 @@ export function Graph({
       ),
     };
   }, [payments, result]);
+  const inspected = hovered || selected;
   const related = graph.links.filter(
     (payment) =>
-      payment.source_account_id === selected ||
-      payment.destination_account_id === selected,
+      payment.source_account_id === inspected ||
+      payment.destination_account_id === inspected,
   );
   return (
     <section className="panel graph-panel">
@@ -106,9 +111,9 @@ export function Graph({
                   x2={end.x}
                   y2={end.y}
                   className={
-                    selected &&
-                    (payment.source_account_id === selected ||
-                      payment.destination_account_id === selected)
+                    inspected &&
+                    (payment.source_account_id === inspected ||
+                      payment.destination_account_id === inspected)
                       ? "edge active"
                       : "edge"
                   }
@@ -116,40 +121,56 @@ export function Graph({
                 />
               );
             })}
-            {graph.nodes.map((node) => (
-              <g
-                key={node.id}
-                className="graph-node"
-                role="button"
-                tabIndex={0}
-                aria-label={`Inspect ${node.id}`}
-                aria-pressed={selected === node.id}
-                onClick={() => setSelected(node.id)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    setSelected(node.id);
-                  }
-                }}
-              >
-                <circle
-                  cx={node.x}
-                  cy={node.y}
-                  r={selected === node.id ? 21 : 18}
-                  className={
-                    node.id.startsWith("SYN-B")
-                      ? "node intermediary"
-                      : "node hub"
-                  }
-                />
-                <text x={node.x} y={node.y + 4} className="node-glyph">
-                  {node.id.slice(4, 5)}
-                </text>
-                <text x={node.x} y={node.y + 36} className="node-label">
-                  {node.id}
-                </text>
-              </g>
-            ))}
+            {graph.nodes.map((node) => {
+              const outgoing = graph.links.filter(
+                (payment) => payment.source_account_id === node.id,
+              );
+              const incoming = graph.links.filter(
+                (payment) => payment.destination_account_id === node.id,
+              );
+              return (
+                <Tooltip
+                  key={node.id}
+                  content={`${node.id}: ${incoming.length} incoming and ${outgoing.length} outgoing visible transfers, ${money([...incoming, ...outgoing].reduce((sum, payment) => sum + payment.amount, 0))} linked volume. Click or press Enter to pin details. This bounded projection is not proof of wrongdoing.`}
+                >
+                  <g
+                    className="graph-node"
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Inspect ${node.id}`}
+                    aria-pressed={selected === node.id}
+                    onMouseEnter={() => setHovered(node.id)}
+                    onMouseLeave={() => setHovered("")}
+                    onFocus={() => setHovered(node.id)}
+                    onBlur={() => setHovered("")}
+                    onClick={() => setSelected(node.id)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setSelected(node.id);
+                      }
+                    }}
+                  >
+                    <circle
+                      cx={node.x}
+                      cy={node.y}
+                      r={inspected === node.id ? 21 : 18}
+                      className={
+                        node.id.startsWith("SYN-B")
+                          ? "node intermediary"
+                          : "node hub"
+                      }
+                    />
+                    <text x={node.x} y={node.y + 4} className="node-glyph">
+                      {node.id.slice(4, 5)}
+                    </text>
+                    <text x={node.x} y={node.y + 36} className="node-label">
+                      {node.id}
+                    </text>
+                  </g>
+                </Tooltip>
+              );
+            })}
           </g>
         </svg>
         {!graph.nodes.length && (
@@ -158,23 +179,29 @@ export function Graph({
           </p>
         )}
         <div className="zoom-controls">
-          <button
-            aria-label="Zoom out graph"
-            disabled={zoom <= 0.8}
-            onClick={() => setZoom((value) => Math.max(0.8, value - 0.1))}
-          >
-            −
-          </button>
-          <button onClick={() => setZoom(1)} aria-label="Reset graph zoom">
-            {Math.round(zoom * 100)}%
-          </button>
-          <button
-            aria-label="Zoom in graph"
-            disabled={zoom >= 1.4}
-            onClick={() => setZoom((value) => Math.min(1.4, value + 0.1))}
-          >
-            +
-          </button>
+          <Tooltip content="Zoom out to see the account-link projection at a smaller scale.">
+            <button
+              aria-label="Zoom out graph"
+              disabled={zoom <= 0.8}
+              onClick={() => setZoom((value) => Math.max(0.8, value - 0.1))}
+            >
+              −
+            </button>
+          </Tooltip>
+          <Tooltip content="Reset the graph to its original scale.">
+            <button onClick={() => setZoom(1)} aria-label="Reset graph zoom">
+              {Math.round(zoom * 100)}%
+            </button>
+          </Tooltip>
+          <Tooltip content="Zoom in to inspect account nodes and directed payment links.">
+            <button
+              aria-label="Zoom in graph"
+              disabled={zoom >= 1.4}
+              onClick={() => setZoom((value) => Math.min(1.4, value + 0.1))}
+            >
+              +
+            </button>
+          </Tooltip>
         </div>
       </div>
       <div className="graph-footer">
@@ -191,13 +218,16 @@ export function Graph({
         </span>
       </div>
       <div className="graph-inspector" aria-live="polite">
-        {selected ? (
+        {inspected ? (
           <>
-            <strong>{selected}</strong>
+            <strong>
+              {inspected}
+              {hovered ? " · preview" : " · pinned"}
+            </strong>
             <span>
               {related.length} links ·{" "}
               {money(related.reduce((sum, payment) => sum + payment.amount, 0))}{" "}
-              linked volume
+              visible linked volume
             </span>
           </>
         ) : (
@@ -205,10 +235,16 @@ export function Graph({
             {result?.provider === "puppygraph"
               ? "Engine query result."
               : "Authorized dummy graph."}{" "}
-            At most 12 visible nodes. Cycles are structural signals, not proof.
+            At most 12 visible nodes. Cycles are structural signals, not proof.{" "}
+            Hover, focus or tap an account to inspect its visible transfers.
           </span>
         )}
       </div>
+      {source && (
+        <p className="chart-note">
+          {source} · graph evidence is independent of payment table filters.
+        </p>
+      )}
     </section>
   );
 }
