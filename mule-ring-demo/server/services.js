@@ -98,7 +98,11 @@ export async function queryTrino(config, sql, request = requestJson) {
   throw new AppError(504, "Trino query exceeded its time or pagination limit.");
 }
 
-export function createServices(config, store, { request = requestJson } = {}) {
+export function createServices(
+  config,
+  store,
+  { request = requestJson, KafkaClient = Kafka } = {},
+) {
   const auth = createTokenProvider(config.auth, { request });
   let producer;
   let consumer;
@@ -119,8 +123,18 @@ export function createServices(config, store, { request = requestJson } = {}) {
       if (started || !config.kafka.brokers.length) return;
       started = true;
       try {
-        const kafka = new Kafka({
+        const kafka = new KafkaClient({
           ...config.kafka,
+          ...(config.kafka.sasl?.mechanism === "oauthbearer"
+            ? {
+                sasl: {
+                  mechanism: "oauthbearer",
+                  oauthBearerProvider: async () => ({
+                    value: await auth.getToken(),
+                  }),
+                },
+              }
+            : {}),
           logLevel: logLevel.NOTHING,
         });
         producer = kafka.producer({ allowAutoTopicCreation: false });

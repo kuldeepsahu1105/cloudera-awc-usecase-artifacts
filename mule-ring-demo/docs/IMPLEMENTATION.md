@@ -1,5 +1,9 @@
 # Implementation and integration truth
 
+**Created by Partner SE Team**
+
+Kuldeep Sahu and CoE Team
+
 ## Application
 
 React/TypeScript and Vite provide the BI workbench. Express serves the built UI
@@ -10,13 +14,13 @@ environment variables; secrets are never compiled into client bundles.
 | Module | Responsibility |
 |---|---|
 | `server/auth.js` | Default AWC access-key token exchange, single-flight cache and proactive refresh; explicit JWT alternative |
-| `server/services.js` | Kafka producer/consumer, bounded Trino queries, native Harmony Iceberg metadata, Flink status and agent adapter |
+| `server/services.js` | Kafka producer/consumer with shared renewable AWC OAuth or explicit SCRAM/PLAIN, bounded Trino queries, native Harmony Iceberg metadata, Flink status and agent adapter |
 | `server/graph.js` | Core graph-provider interface, authorized dummy cycle traversal, native TLS Gremlin and optional HTTP bridge |
 | `server/app.js` | API validation, app-token authentication, synthetic staging, orchestration, case drafting and approval |
 | `server/store.js` | Serialized atomic file persistence, event/alert deduplication and guarded draft→approved transition |
 | `server/sample.js` | Explicit opt-in local payment/screening/metadata/template services; separate persistent store and no live-service calls |
 | `src/Tooltip.tsx` | Viewport-bounded portal help on hover, focus and touch; Escape dismissal and hoverable content, outside sidebar/SVG clipping |
-| `src/analytics.ts`, `src/PaymentTrends.tsx` | Source-level volume share, time-bucket USD trend and channel/time count heatmap, with conserved counts/volume and explicit empty states |
+| `src/analytics.ts`, `src/PaymentTrends.tsx` | Donut/pie, line/area/column, heatmap/stacked/table presentations; distinct accounts/links and mean amount; conserved source counts/volume and explicit empty states |
 | `src/PaymentsTable.tsx`, `src/table.ts` | View-only search/filter/sort/select/pagination; no source mutation API |
 | `src/Graph.tsx` | Bounded visualization and account inspection, explicitly separate from analysis results |
 | `src/Runbook.tsx`, `src/guide.ts` | Formatted Markdown/GFM documentation, architecture flow, section links and template downloads; raw HTML is not executed |
@@ -43,19 +47,36 @@ graph plus native Gremlin switch, persistent case/approval flow and deployment
 artifacts. Automated tests use controlled substitutes for external systems to
 exercise the orchestration; they are not live AWC evidence.
 
-Not verified live: Kafka bootstrap/auth, submitted Flink jobs, provisioned Harmony
-catalog/table, current Trino health/storage, native PuppyGraph deployment and a
-deployed case agent. The coordinating session found zero deployed agents.
-This session's console probe reached Knox sign-in. No access keys were available
-to perform live exchange. The runbook gives the remaining setup steps and
-explicit API/connector compatibility checks rather than inventing deployment
-success or a native AWC blueprint export.
+Live checks on December 30, 2026 verified access-key exchange, deployed-engine
+discovery, Kafka TLS/OAUTHBEARER authentication (three brokers), authenticated
+Trino queries and native Harmony management/config/load/update operations.
+The existing `harmonycatalog` warehouse is reused. Dedicated namespace
+`axon_fraud`, empty Iceberg v2 `payment_events`, and `graph_accounts` /
+`graph_payments` views were created without changing the existing Glue pipeline.
+The app's own Harmony and Lakehouse health checks passed.
+
+**Remaining blockers:** the workload receives Kafka
+`TOPIC_AUTHORIZATION_FAILED` (29) when creating the demo topics. No payments
+were directly inserted into Trino or substituted from Sample mode. CSA project
+and connector APIs work, including registered Kafka/Iceberg connectors, but the
+two use-case jobs have not been submitted. Agent Studio's authenticated
+endpoint registry and deployment inventory both return zero available entries.
+A Ranger/topic administrator and an approved model/runtime are needed before
+end-to-end live flow can be accepted. PuppyGraph remains the authorized dummy,
+not an installed Marketplace engine. Planned CSM/CSA lineage is explicitly
+marked not deployed; metadata properties are not Ranger policies.
 
 Native Harmony REST and AWC token contracts were inspected in the environment's
 API docs by the coordinating session. Kafka, Trino, Iceberg and Gremlin adapters
 use their documented protocols. The **agent HTTP adapter** and optional **graph
 HTTP bridge** are app-defined normalization contracts; their platform-specific
 deployment is still required. Native Gremlin needs no graph HTTP bridge.
+
+UI navigation and chart presentation changes do not request new AWC data.
+The frontend retains the payment workspace and polls only its local cache every
+five seconds; source/mode changes remain explicit. Connection checks are
+separate, timestamped actions. Team attribution is displayed in the app and
+author metadata; no licensing or anti-copy enforcement is added.
 
 ## Detection and evidence limits
 

@@ -27,9 +27,7 @@ CREATE TEMPORARY TABLE default_catalog.default_database.payments_source (
   'topic' = '${KAFKA_PAYMENTS_TOPIC}',
   'properties.bootstrap.servers' = '${KAFKA_BROKERS}',
   'properties.group.id' = 'axon-flink-lakehouse-v1',
-  'properties.security.protocol' = 'SASL_SSL',
-  'properties.sasl.mechanism' = '${KAFKA_FLINK_SASL_MECHANISM}',
-  'properties.sasl.jaas.config' = '${KAFKA_JAAS_CONFIG}',
+  ${KAFKA_SECURITY_PROPERTIES}
   'scan.startup.mode' = 'earliest-offset',
   'format' = 'json',
   'json.fail-on-missing-field' = 'true',

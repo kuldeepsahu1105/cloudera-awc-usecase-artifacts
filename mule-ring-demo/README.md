@@ -1,5 +1,9 @@
 # Project Axon: mule-account ring intelligence
 
+**Created by Partner SE Team**
+
+Kuldeep Sahu and CoE Team
+
 A BI-style investigator workbench for this flow:
 
 **Synthetic payments → Streams Messaging → Streaming Analytics signals → governed
@@ -45,8 +49,10 @@ to Live never shows sample cases or counts. There is no automatic failover.
 Export the filtered table as CSV, or download a case and its evidence as JSON.
 Exports preserve mode provenance and never modify source records.
 
-Detection overview includes source-level USD channel bars/share donut, event-time
-counts and volume trend, and channel-by-interval count heatmap. These aggregate
+Detection overview includes source-level channel bars, **Donut/Pie** share,
+event-time counts, **Line/Area/Column** volume, and **Heatmap/Stacked/Table**
+channel activity. Distinct accounts, directed payment links and mean payment
+amount are computed from the same selected source. These aggregate
 the selected source before table filters; no forecast or simulated live metrics
 are shown. Payment events is a separate ledger explorer with its own heading.
 Navigation, chart values, graph accounts and publish controls have visible
@@ -65,6 +71,25 @@ JWT is an explicitly selected alternative. All startup/integration inputs come
 from `.env` or injected environment variables; there are no startup prompts.
 The browser never receives AWC credentials or bearer tokens.
 
+### Live integration checkpoint
+
+AWC access-key exchange, authenticated Trino/Harmony table checks and Kafka
+TLS/OAUTHBEARER authentication have been verified against the configured AWC.
+The dedicated `harmonycatalog.axon_fraud.payment_events` Iceberg table and graph
+views exist; the evidence table is empty, not populated through a bypass.
+**Full live acceptance is blocked:** Kafka topic creation returns
+`TOPIC_AUTHORIZATION_FAILED` (29), and no model endpoint or case-agent deployment
+is available to this workload in Agent Studio. CSA APIs and Kafka/Iceberg
+connector registrations are reachable; the two use-case jobs are not deployed.
+See the runbook for administrator actions and both manual and environment-driven
+setup. Sample mode remains a separate working walkthrough, not proof of AWC flow.
+
+Menu changes reuse the existing workspace; they do not reload the document or
+query AWC. A five-second background poll reads only the local consumed-event
+cache. Chart switches also require no network request. **Refresh connections**
+explicitly checks upstream services; green Trino status means its evidence-table
+check passed, with the check time available on hover/focus.
+
 ## Development
 
 ```bash
@@ -81,3 +106,5 @@ proxies `/api` to port 4310. Restart the backend after `.env` changes.
 This is a single-process synthetic-data demo, not a production AML platform.
 Case records and consumed events persist in ignored `data/workbench.json`.
 See the runbook for identity, retention, storage, scale and deployment limits.
+Visible attribution identifies the team; it does not prevent copying or change
+the repository's existing licensing.

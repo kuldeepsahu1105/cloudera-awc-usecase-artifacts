@@ -1,5 +1,26 @@
 # Set up, integrate and run Project Axon mule-ring intelligence on AWC
 
+**Created by Partner SE Team**
+
+Kuldeep Sahu and CoE Team
+
+This is the standalone operator guide: obtain the code, configure identities and
+engines, create the additional data objects, run the web app, verify the flow,
+and extend its data contract. Console actions and environment/API methods are
+both described. No credentials from a particular workstation are required.
+
+```bash
+git clone --branch kuldeepsahu1105-mule-ring-detection-demo \
+  https://github.com/kuldeepsahu1105/cloudera-awc-usecase-artifacts.git
+cd cloudera-awc-usecase-artifacts
+```
+
+Requires Node.js 24+, npm, network access to the chosen AWC services, permission
+to create the dedicated demo resources, and an approved model/runtime for live
+case drafting. Docker is optional. For an isolated rehearsal, install/build/run
+as in section 8 and explicitly choose Sample demo; AWC credentials are not needed
+for that mode.
+
 ## What this guide deploys
 
 Use case 02 extends Project Axon's existing bank analytics platform without
@@ -35,18 +56,36 @@ Observations on December 30, 2026 are a snapshot, not continuing availability:
 
 | Component | Evidence | Still required |
 |---|---|---|
-| AWC console / Streaming SQL Console | HTTP 302 to Knox sign-in from this session | Sign-in and authorized service access |
-| Lakehouse Engine | Existing Axon Trino endpoint and `glue` catalog verified by coordinating session | Current engine readiness, service credentials, a new Harmony-backed `axon` catalog |
-| Streams Messaging | Deployed experience observed by coordinating session | External broker listener, TLS CA, SASL credentials, topics and ACLs |
-| Streaming Analytics | Deployed experience observed; console endpoint known | Compatible connectors, submitted jobs and successful checkpoints |
-| Harmony Catalog | Management and Iceberg REST API contracts inspected in API docs | Authorized catalog, namespace/table, storage grants and successful data-plane calls |
-| Agent Studio | Coordinating session observed **0 deployed agents** | Deploy a case agent and verify its invocation response mapping |
+| AWC identity / console | Real access-key exchange and authenticated deployment discovery succeeded | Keep the key valid and least-privileged; interactive console actions still require browser sign-in |
+| Lakehouse Engine | Actual Trino queries and app health passed; `glue`, `harmonycatalog`, `system` discovered; dedicated Iceberg v2 table and graph views created | Streaming writes and payment evidence are not verified; `payment_events` has zero rows |
+| Streams Messaging | Actual TLS/OAUTHBEARER authentication and metadata succeeded; three brokers discovered | Demo topic creation denied with **TOPIC_AUTHORIZATION_FAILED (29)**; administrator must grant topic/group access |
+| Streaming Analytics | Authenticated project API and Kafka/Iceberg connector registrations verified | Submit the two use-case jobs after Kafka permissions are fixed; validate runtime dependencies, checkpoints and actual output |
+| Harmony Catalog | Existing INTERNAL `harmonycatalog` reused; native management/config/loadTable/updateTable and app metadata check passed | End-to-end streaming ingestion; retain planned lineage labels until observed |
+| Agent Studio | Authenticated model endpoint registry and deployment inventory each returned **zero available entries** | Configure an approved model endpoint, deploy the case agent and verify native invocation/response mapping |
 | PuppyGraph | User identifies AWC Marketplace option; not installed here | Marketplace deployment and graph mapping; dummy is selected until then |
 
-Earlier reports of a Trino upgrade and Object Store errors have **not** been
-independently cleared. Check them before creating storage or querying tables.
-The web app is runnable locally; **a live end-to-end AWC run is not verified**.
-No remaining service is silently emulated.
+Only the dedicated schema/table/views and their metadata were provisioned;
+existing Axon Glue tables and shared engines were not replaced. Successful
+metadata/table checks do not prove every object-store service or streaming path
+is healthy. **Live end-to-end acceptance remains blocked** by Kafka authorization
+and the missing approved agent runtime. No direct Trino inserts, local screening
+or template case text were used to disguise those gaps.
+
+### Choose the setup method
+
+| Component | Manual console method | Environment/API method | Success evidence |
+|---|---|---|---|
+| Identity / engines | Sign in, inspect Deployed experiences, create workload access key in My Profile | Inject `AWC_*`; run the read-only discovery example below against documented console APIs | Token exchange succeeds; correct engine IDs/endpoints returned |
+| CSM | Open Surveyor; administrator creates the two topics and assigns Ranger/topic/group permissions | `KAFKA_*`; approved Kafka admin CLI with private client properties, section 3 | Authorized producer acknowledgment **and** consumer observation |
+| Harmony / Trino | Reuse an INTERNAL warehouse; run rendered DDL in Lakehouse SQL UI | `HARMONY_*`, `TRINO_*`; native REST discovery/governance example, section 4 | Namespace/table/views and real metadata load; later, streamed rows |
+| CSA | Use Streaming SQL Console to register dependencies and submit two jobs | Render SQL from `.env`; use the deployment's documented job-submission API if automating | Both jobs RUNNING, checkpoints and actual sink/output records |
+| PuppyGraph | Install Marketplace engine; map vertices/edges in Schema Builder | Explicit `GRAPH_PROVIDER` and native WSS settings, section 6 | Native query ID and evidence-supported cycles; dummy remains labeled otherwise |
+| Agent Studio | Register approved model, create/deploy agent, use generated invocation example | Inject verified adapter URL/token only after native contract is tested | Real narrative, runtime model ID and invocation ID |
+| Web app | Build/start locally or run the Docker image | `.env`, secret manager or orchestrator injection; no startup prompts | HTTP UI/API, isolated modes, timestamped checks and pending human-review case |
+
+The SQL renderer **does not deploy engines or submit jobs**. A configured URL is
+not proof that an integration works. Never grant broad privileges or change
+shared engines to work around an authorization error.
 
 ### Live (default) and explicit Sample demo mode
 
@@ -81,8 +120,8 @@ Actual blueprint names and sizing vary with the installed AWC release.
 |---|---|
 | Streams Messaging | Kafka brokers with reachable TLS/SASL listener; topics below; service identities and consumer-group permissions |
 | Streaming Analytics | SQL editor/Flink engine; matching Kafka JSON, Iceberg runtime and S3 IO dependencies; checkpoint/savepoint storage; 10-second checkpoints |
-| Harmony Catalog | INTERNAL catalog/warehouse `axon`, governed storage location, namespace `axon_fraud`, Ranger grants |
-| Lakehouse Engine | Healthy Trino engine; **new** Iceberg REST catalog `axon` backed by Harmony; object-store access |
+| Harmony Catalog | Reuse an existing INTERNAL warehouse where authorized (`harmonycatalog` in the verified environment); namespace `axon_fraud`, governed storage and Ranger grants |
+| Lakehouse Engine | Healthy Trino engine with the chosen Harmony-backed Iceberg REST catalog; preserve existing `glue` catalog |
 | PuppyGraph Marketplace | Network access to the same governed tables, graph schema mapping, WSS Gremlin endpoint; install later if not licensed/deployed |
 | Agent Studio | Agent runtime, actual model deployment/credentials and an authenticated invocation endpoint; no deployed case agent currently exists |
 | Web application | Node 24+ or Docker, secret injection, persistent volume, loopback or authenticated TLS ingress |
@@ -125,9 +164,9 @@ by Git and excluded from the Docker build.
 | `AWC_TOKEN_URL`, `AWC_CLIENT_ID`, `AWC_CLIENT_SECRET` | Server-side client-credential exchange |
 | `AWC_JWT` | Explicit JWT alternative, never an automatic fallback |
 | `KAFKA_BROKERS`, `KAFKA_SSL`, `KAFKA_CA_FILE` | Comma-separated bootstrap hosts/ports; TLS required |
-| `KAFKA_SASL_MECHANISM`, `KAFKA_USERNAME`, `KAFKA_PASSWORD` | Node Kafka auth: `scram-sha-512`, `scram-sha-256` or `plain` |
+| `KAFKA_SASL_MECHANISM`, `KAFKA_USERNAME`, `KAFKA_PASSWORD` | `oauthbearer` uses automatic AWC token exchange; explicit `scram-sha-512`, `scram-sha-256` or `plain` require their own username/password |
 | `KAFKA_PAYMENTS_TOPIC`, `KAFKA_ALERTS_TOPIC`, `KAFKA_GROUP_ID` | Topics and stable app consumer group |
-| `KAFKA_FLINK_SASL_MECHANISM`, `KAFKA_JAAS_CONFIG` | Flink connector auth; uppercase mechanism, complete JAAS string |
+| `KAFKA_FLINK_SASL_MECHANISM`, `KAFKA_JAAS_CONFIG` | Optional uppercase override; otherwise mirrors Node mechanism. OAuth JAAS/token callback generated from `AWC_*`; complete JAAS required for non-OAuth listeners |
 | `TRINO_URL`, `TRINO_USER`, `TRINO_CATALOG`, `TRINO_SCHEMA`, `TRINO_PAYMENTS_TABLE` | Query endpoint and evidence relation |
 | `HARMONY_URL`, `HARMONY_WAREHOUSE`, `DEMO_DATA_OWNER` | Native Iceberg REST metadata and SQL governance ownership |
 | `STREAMING_STATUS_URL`, `STREAMING_TOKEN` | Authenticated status URL for the **detection job**; optional distinct bearer token |
@@ -143,6 +182,7 @@ Set all nonsecret endpoint values from your environment. Observed coedemoga valu
 | Console | `https://console.awc.coedemoga.clouderapartners.click` |
 | Token exchange | `https://console.awc.coedemoga.clouderapartners.click/api/v1/auth/access-keys/token` |
 | Trino | `https://c007-coedemoga-cl-e6b59e.coedemoga-cle-cluster.coedemoga.clouderapartners.click` |
+| Kafka bootstrap | `coedemoga-csm-kafka.coedemoga-csm-cluster.coedemoga.clouderapartners.click:8443` (Kafka TLS/SASL, not an HTTP API) |
 | Streaming SQL Console | `https://coedemoga-csa-csa-ssb-sse.coedemoga-csa-cluster.coedemoga.clouderapartners.click/` |
 | Harmony REST | `https://coedemoga-cle-harmony-catalog-api.coedemoga-cle-cluster.coedemoga.clouderapartners.click/api/catalog` |
 | Harmony API docs | `https://coedemoga-cle-harmony-catalog-api.coedemoga-cle-cluster.coedemoga.clouderapartners.click/docs` |
@@ -151,6 +191,60 @@ Set all nonsecret endpoint values from your environment. Observed coedemoga valu
 These are not public unauthenticated APIs. Replace with your own environment
 values. Do not paste credentials, JWTs, cookies or secret-bearing screenshots in
 chat, issues or commits.
+
+For this verified environment, the additional nonsecret settings are:
+
+```dotenv
+KAFKA_SASL_MECHANISM=oauthbearer
+KAFKA_USERNAME=
+KAFKA_PASSWORD=
+TRINO_CATALOG=harmonycatalog
+TRINO_SCHEMA=axon_fraud
+TRINO_PAYMENTS_TABLE=payment_events
+HARMONY_WAREHOUSE=harmonycatalog
+DEMO_DATA_OWNER=Project Axon demo
+GRAPH_PROVIDER=dummy
+DATA_MODE=live
+ALLOW_SAMPLE_MODE=true
+```
+
+Copy the endpoint values above into the corresponding `.env` fields. Store
+`AWC_CLIENT_ID` and `AWC_CLIENT_SECRET` only in the owner-readable `.env` or
+inject them at process start from your secret manager. Do not put their values in
+shell arguments, command history or browser JavaScript. A private environment map
+may be loaded by your own launcher; no session-specific helper is required.
+
+#### Read-only environment-driven discovery
+
+After `npm ci`, run this from `mule-ring-demo`. It uses the same token provider as
+the app, keeps the token in memory, and prints only nonsecret deployment/catalog
+metadata. It does not create resources:
+
+```bash
+node --env-file=.env --input-type=module <<'JS'
+import { configFromEnv } from './server/config.js';
+import { createTokenProvider } from './server/auth.js';
+import { requestJson, queryTrino } from './server/services.js';
+const c = configFromEnv();
+const token = await createTokenProvider(c.auth, { request: requestJson }).getToken();
+const origin = new URL(c.auth.url).origin;
+const engines = await requestJson(`${origin}/api/v1/console/engine-deployments?limit=100`, { token });
+const types = new Set(['kafka-plugin', 'cloudera-streaming-analytics', 'agent-serving-factory']);
+console.log(engines.data.filter(e => types.has(e.engine_type)).map(e => ({
+  id: e.engine_deployment_id, type: e.engine_type, status: e.status,
+  endpoints: (e.endpoints || []).map(p => {
+    const u = new URL(p.url);
+    return { name: p.name, url: u.origin + u.pathname };
+  })
+})));
+console.log(await queryTrino({ ...c.trino, token }, 'SHOW CATALOGS'));
+JS
+```
+
+The console API Explorer is under `/docs/`; its actual specification is
+`/docs/specs/awc-console.yaml`. Deployment details are available at
+`GET /api/v1/console/engine-deployments/{id}`. Use the actual IDs returned for
+your environment, not IDs copied from another installation.
 
 ### Default: AWC access-key exchange and automatic renewal
 
@@ -176,7 +270,9 @@ not retry side-effecting calls or silently switch auth modes.
 For the explicit alternative, set `AWC_AUTH_MODE=jwt` and inject `AWC_JWT`.
 The app cannot renew a manually supplied JWT; replace it and restart when it
 expires. Prefer access-key exchange for unattended use.
-Kafka SASL and PuppyGraph SASL are separate protocols, not AWC bearer auth.
+With `KAFKA_SASL_MECHANISM=oauthbearer`, Kafka's OAuth callback uses this same
+renewable token provider. SCRAM/PLAIN and native PuppyGraph SASL use their own
+credentials; an AWC access-key secret is not a SCRAM password.
 
 ## 3. Cloudera Streams Messaging (CSM): setup, topics and producer
 
@@ -189,9 +285,9 @@ CSM is the Kafka transport, not the Streaming Analytics SQL engine:
    `/data-apps/surveyor-plugin/coedemoga-csm-surveyor`). Confirm brokers are
    healthy before creating topics.
 3. Obtain the external/bootstrap listener advertised to the **app's network**.
-   Have the administrator provide TLS trust and a service principal's SASL
-   mechanism and credential through the secret manager. A console login is not
-   automatically a Kafka credential.
+   Have the administrator confirm TLS trust and the actual listener mechanism.
+   The observed AWC listener accepts OAUTHBEARER with the access-key provider.
+   Other listeners may require separately provisioned SCRAM/PLAIN credentials.
 4. Create topics and grant the service/topic/group permissions below using the
    Kafka admin tooling or the installed UI's supported topic/security controls.
 5. From the same network as the app, list topics with the secure client config,
@@ -204,15 +300,33 @@ Use an approved Kafka admin client to create:
 
 ```bash
 kafka-topics.sh --bootstrap-server <brokers> --command-config <secure-client.properties> \
-  --create --topic axon.payments.v1 --partitions 3 --replication-factor <supported-factor>
+  --create --if-not-exists --topic axon.payments.v1 --partitions 1 --replication-factor <supported-factor>
 kafka-topics.sh --bootstrap-server <brokers> --command-config <secure-client.properties> \
-  --create --topic axon.mule-alerts.v1 --partitions 3 --replication-factor <supported-factor>
+  --create --if-not-exists --topic axon.mule-alerts.v1 --partitions 1 --replication-factor <supported-factor>
 ```
 
 Use replication supported by the deployed cluster (typically 3 only if at least
 3 brokers exist). The app does not auto-create topics. Grant the app Write on
 payments, Read on payments/alerts and Read on its consumer group; detection
 reads payments and writes alerts; the Iceberg sink independently reads payments.
+
+One partition keeps this small demo's event-time progress easy to inspect;
+production partitioning is a separate sizing decision. For an OAuth-capable Kafka
+CLI, create owner-only `secure-client.properties` outside the repository with
+`security.protocol=SASL_SSL`, `sasl.mechanism=OAUTHBEARER`, the supported secured
+OAuth login callback, exact token endpoint and client-credential JAAS options.
+Use your platform's secret provider where available. Those are Java-client
+settings, not a reason to pass a token on the command line.
+
+**Observed blocker and manual remedy:** authentication succeeded, but topic
+creation/validation returned `TOPIC_AUTHORIZATION_FAILED`, Kafka error 29. Ask
+the Ranger/Kafka administrator to authorize the workload on the two exact demo
+topics: Create/Describe, Publish/Write payments, Consume/Read payments and alerts,
+and the relevant app/Flink consumer groups. Permission names depend on the
+installed Ranger service definition. The detection job additionally writes
+alerts. Do not grant unrelated topic or cluster-wide administration. Re-run topic
+creation only after the policy is applied, then restart the app and publish a
+test batch. Metadata authentication alone is not write/read authorization.
 
 The web app generates 24 synthetic payments per batch. A ring-shaped subset is
 `A100 → B200..B205 → C300 → A100`, plus unrelated pairs, all prefixed `SYN-`.
@@ -239,8 +353,10 @@ rows. Acknowledgment by Kafka is not proof of Flink processing or table ingestio
 ## 4. Harmony Catalog, storage and Lakehouse Engine
 
 Existing Axon uses a Trino `glue` Hive catalog. **Glue is not automatically
-Harmony Catalog.** Keep it unchanged. Provision an INTERNAL Harmony catalog/
-warehouse named `axon` with the platform owner, a healthy allowed S3 or COS bucket,
+Harmony Catalog.** Keep it unchanged. Reuse an authorized INTERNAL Harmony
+warehouse and its Trino catalog where available. This run found and reused
+`harmonycatalog`; creating an extra `axon` warehouse was unnecessary. If no suitable
+warehouse exists, provision one with the platform owner and a healthy S3/COS bucket,
 and Ranger policies for catalog/namespace/table metadata and `table-data-read`
 or `table-data-write` as appropriate. Catalog creation is the separate
 management API (`/api/management/v1`); use the documented UI/API request body,
@@ -248,14 +364,15 @@ not an invented import command.
 
 The app uses the documented Iceberg REST API:
 
-1. `GET ${HARMONY_URL}/v1/config?warehouse=axon` to obtain `prefix` from overrides/defaults.
+1. `GET ${HARMONY_URL}/v1/config?warehouse=${HARMONY_WAREHOUSE}` to obtain `prefix` from overrides/defaults.
 2. `GET ${HARMONY_URL}/v1/{prefix}/namespaces/axon_fraud/tables/payment_events`.
 3. Validate real Iceberg table metadata and required ownership/lineage properties.
 
 Ranger denials are HTTP 403. A metadata property is **not** an access policy.
 The app does not create policies or alter metadata.
 
-In Lakehouse Engine add a new `axon.properties` using
+If the chosen Harmony catalog is not already exposed by Lakehouse Engine, add a
+catalog using
 [`integrations/trino-axon.properties.example`](../integrations/trino-axon.properties.example).
 Its REST OAuth2 and vended-credential options are version-dependent: confirm
 support in your engine before applying. Secret-inject access credentials.
@@ -266,6 +383,63 @@ do not relabel an unrelated Glue table as Harmony-integrated.
 Run the rendered `lakehouse.sql` in Trino to create the namespace, Iceberg payment
 table and deduplicated graph views. `CREATE OR REPLACE VIEW` updates only this
 use-case's `graph_*` views. It does not modify existing Axon analytics.
+
+For the verified setup these are `harmonycatalog.axon_fraud.payment_events`,
+`graph_accounts` and `graph_payments`. DDL and native metadata calls succeeded;
+`SELECT COUNT(*) FROM harmonycatalog.axon_fraud.payment_events` returned zero.
+This is an empty evidence table, not a completed streaming acceptance test.
+
+#### Native metadata method when a Flink session is not ready
+
+The manual alternative is the catalog's supported metadata editor, if available.
+The equivalent environment-driven method below was verified against native
+Iceberg REST. Run only after applying `generated/lakehouse.sql` in the Lakehouse
+SQL console and setting `DEMO_DATA_OWNER`. It updates only the configured table,
+uses an optimistic UUID requirement, and labels undeployed stages truthfully:
+
+```bash
+node --env-file=.env --input-type=module <<'JS'
+import { configFromEnv } from './server/config.js';
+import { createTokenProvider } from './server/auth.js';
+import { requestJson } from './server/services.js';
+const c = configFromEnv();
+if (!process.env.DEMO_DATA_OWNER) throw new Error('Set DEMO_DATA_OWNER first.');
+const token = await createTokenProvider(c.auth, { request: requestJson }).getToken();
+const root = c.harmony.url.endsWith('/api/catalog') ? c.harmony.url : `${c.harmony.url}/api/catalog`;
+const settings = await requestJson(`${root}/v1/config?warehouse=${encodeURIComponent(c.harmony.warehouse)}`, { token });
+const prefix = settings.overrides?.prefix ?? settings.defaults?.prefix;
+if (!prefix) throw new Error('No catalog prefix returned; inspect the native config contract.');
+const tableUrl = `${root}/v1/${prefix.split('/').map(encodeURIComponent).join('/')}/namespaces/${c.trino.schema}/tables/${c.trino.table}`;
+const loaded = await requestJson(tableUrl, { token });
+const uuid = loaded.metadata?.['table-uuid'];
+if (!uuid) throw new Error('Expected native Iceberg table metadata.');
+await requestJson(tableUrl, {
+  token, method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    requirements: [{ type: 'assert-table-uuid', uuid }],
+    updates: [{ action: 'set-properties', updates: {
+      owner: process.env.DEMO_DATA_OWNER,
+      classification: 'synthetic,financial-demo',
+      'axon.source.status': 'awaiting-stream-deployment',
+      'axon.lineage': JSON.stringify([
+        `Planned (not deployed): Streams Messaging:${c.paymentsTopic}`,
+        'Planned (not deployed): Streaming Analytics:axon-lakehouse-v1',
+        `Harmony Catalog:${c.harmony.warehouse}`,
+        `Lakehouse Engine:${c.trino.catalog}.${c.trino.schema}.${c.trino.table}`
+      ])
+    }}]
+  })
+});
+console.log('Native governance properties saved; verify them in AWC connections.');
+JS
+```
+
+Use the management API only for catalog administration. Its observed catalog
+record uses `storageConfigInfo`, not a guessed `storageConfig` field. Do not
+recreate an existing catalog or assume the warehouse name is always `axon`.
+After actual stream acceptance, update planned lineage/status using the same
+native mechanism with the observed job/topic identities; properties alone do
+not create lineage execution or Ranger grants.
 
 ## 5. Cloudera Streaming Analytics (CSA): setup and SQL jobs
 
@@ -296,7 +470,19 @@ The templates are upstream Flink/Iceberg integration artifacts, **not live-verif
 AWC exports**. Check exact connector versions and allowed properties against the
 deployed engine. Install only matching approved connector/runtime packages.
 
-Set the SQL-render inputs in `.env`. For SCRAM, for example:
+Set the SQL-render inputs in `.env`. For the observed AWC OAuth listener:
+
+```dotenv
+KAFKA_SASL_MECHANISM=oauthbearer
+KAFKA_FLINK_SASL_MECHANISM=
+```
+
+The renderer generates the uppercase OAUTHBEARER mechanism, secured Java OAuth
+callback, token endpoint and client-credential JAAS from `AWC_*`. The Java client
+must actually support these options on the deployed runtime. If it enforces a
+token-URL allowlist, allow only the configured token endpoint using its supported
+JVM setting; do not wildcard access or disable TLS. This SQL path is not yet
+live-accepted. For a separately configured SCRAM listener instead:
 
 ```dotenv
 KAFKA_FLINK_SASL_MECHANISM=SCRAM-SHA-512
@@ -323,12 +509,21 @@ of embedding credentials in SQL and restrict job-config access.
 3. Run `generated/governance.sql` in the Flink session with that Iceberg catalog.
    It records owner, synthetic classification and the declared ingestion lineage.
    These are deployment-supplied metadata, not auto-discovered lineage.
+   Keep undeployed stages labeled planned until records have traversed the jobs.
 4. Submit **two separate long-running SQL jobs**:
    `flink-detection.sql` and `flink-lakehouse.sql`. Use separate consumer groups.
 5. Confirm both jobs are RUNNING, checkpoints complete and records reach the table.
    Set `STREAMING_STATUS_URL` to the actual Flink REST
    `/jobs/<detection-job-id>` endpoint returning `{"state":"RUNNING",...}`.
    The Streaming SQL Console UI URL itself does not satisfy this contract.
+
+For API-driven setup, start from the deployed version's API Explorer/client
+contract rather than guessing a job payload. Authenticated read-only
+`GET /api/v2/projects` and `GET /api/v2/ddl/connectors` were verified at the
+observed Streaming SQL Console origin. They showed existing projects and
+registered Kafka/Iceberg connectors; **registration does not prove runtime
+classpath compatibility**. No use-case jobs were submitted while Kafka denied
+topic creation. This repository does not claim a native AWC job-import manifest.
 
 Detection rules aggregate **one-minute UTC event-time tumbling windows** with a
 5-second watermark: at least 3 distinct counterparties and USD 10,000 total
@@ -413,11 +608,19 @@ the case evidence.
 
 ## 7. Deploy the Agent Studio case agent
 
-Agent Studio had **zero deployed agents** during inspection. Deploy and
+Agent Studio's actual authenticated registry
+`GET /api/v1/llm-endpoints` returned `items: []`, and factory
+`GET /api/v1/agent-deployment` returned `items: []` for this workload.
+The deployed UI's `/config/config.js` identifies the actual factory, registry
+and LLM endpoint-management origins; those are not automatically agent invocation
+URLs. Deploy and
 configure a real agent before enabling drafting:
 
 1. Select an approved model/runtime; set model credentials in the deployment's
    secret store. Use [`agent-instructions.txt`](../integrations/agent-instructions.txt).
+   Register/test its endpoint in Agent Studio before creating the case agent.
+   An AWC access key authorizes platform APIs; it does not create or pay for a
+   model provider. Do not use an unapproved external model with banking evidence.
 2. Give the agent only the provided evidence and required invocation access;
    it does not need tools that change accounts or approve cases.
 3. Test the deployment using the **actual generated invocation example** from
@@ -445,6 +648,8 @@ Explicit Sample demo mode uses a labeled deterministic template in its separate 
 Drafts retain the complete evidence snapshot and graph provenance.
 
 ## 8. Build and run the web app
+
+From the repository root (omit the first line if already in `mule-ring-demo`):
 
 ```bash
 cd mule-ring-demo
@@ -517,6 +722,7 @@ ID. Redact secrets and customer/personal information from all screenshots.
 | Sign-in HTML or 302 from API | Use the actual API URL and server-side AWC credentials; an SSO page is not JSON success |
 | Token exchange 400/401/403/503 | Check exact contract, access-key validity, Ranger policy, endpoint and service state; no JWT fallback unless selected |
 | Kafka blocked | Check broker listener routing, CA, mechanism and topic/group ACLs, then restart |
+| Kafka error 29 despite valid OAuth | Ask the Ranger/Kafka administrator for scoped Create/Describe and producer/consumer/group permissions; authentication alone does not grant authorization |
 | No alert despite published events | Inspect job failure, late events, minute boundary split, watermark progress and idle partitions |
 | Table evidence missing | Check Iceberg connector compatibility, checkpoints, Harmony grants, storage health and Trino catalog |
 | Harmony 403 or missing properties | Fix Ranger grants; apply governance properties; `glue` is not a Harmony catalog |
@@ -537,6 +743,84 @@ rate limiting and durable audit events before any real banking use.
 
 Stop only this app/container when finished. Do not delete shared topics, catalogs,
 tables, engines or secrets without the platform owner's approval.
+
+## 11. Add data, tables, dimensions and visualizations
+
+### Preserve the original Axon model
+
+The original [Branch Performance Dashboard export](https://github.com/cloudera/End2EndLabs/blob/main/Project-Axon/AWC/CDV/visuals_1792760060935_glue.json)
+and [dashboard import instructions](https://github.com/cloudera/End2EndLabs/blob/main/Project-Axon/AWC/README.md#step-10-import-the-dashboards)
+cover General Analysis, Department Wise Analysis and Callcenter-Summary.
+Their branch/customer/feedback/call metrics are useful BI references, but they
+are not mule-account labels. One existing transaction visual measures average
+days between transaction and due dates; this demo's payment contract has no due
+date, so it must not fabricate that statistic. Branch-level joins can multiply
+transaction rows; validate grain before reusing a count or sum.
+
+The Mule workbench adopts presentation variety without copying incompatible
+facts: donut/pie channel share, horizontal channel bars, event-time count
+histogram, line/area/column USD volume, heatmap/stacked/table channel counts,
+and the directed account graph. Its extra facts are distinct source/destination
+accounts, distinct directed pairs and mean payment amount. These are computed
+from the selected source, not a joined branch table, a risk model or all-time
+bank totals. Changing presentation never fetches new data.
+
+### Onboard another synthetic payment source
+
+1. Retain the required event fields in section 3, unique stable event IDs, UTC
+   ISO event time, real source/destination relationships, positive USD amounts
+   and `synthetic=true`. The current app deliberately rejects real customer
+   data and unsupported currencies. Do not remove those guards as a shortcut.
+2. Use a new versioned topic/table for a breaking contract, for example
+   `axon.payments.v2` and `payment_events_v2`. Obtain scoped Kafka and
+   Harmony/Ranger permissions before publishing. Do not reset the existing
+   production/demo group or overwrite the original Axon Glue tables.
+3. Configure `KAFKA_PAYMENTS_TOPIC`, a distinct stable `KAFKA_GROUP_ID`,
+   `TRINO_CATALOG`, `TRINO_SCHEMA`, `TRINO_PAYMENTS_TABLE` and the matching
+   `HARMONY_WAREHOUSE`. Keep independent detection and Iceberg-sink groups.
+4. Render and review the SQL privately. Create the new namespace/table/views in
+   Lakehouse, then register the matching Harmony catalog and submit updated CSA
+   jobs. For an incompatible schema, migrate through a new table and explicitly
+   switch readers; do not silently reinterpret old records.
+5. Confirm topic acknowledgment/consumption, event-time alerts, successful
+   checkpoints, queryable rows and graph identity mappings before switching the
+   app. Compare distinct event IDs: raw Iceberg replay may contain duplicates.
+6. Preserve source/graph/agent provenance and pending human approval. A case
+   remains a screening brief, not proof of guilt.
+
+### Change the contract coherently
+
+| Change | Files / systems that must stay consistent |
+|---|---|
+| Add a payment field | `server/domain.js` strict Zod schema, `src/types.ts`, synthetic generator/sample fixtures, both Flink source schemas, sink SELECT/table DDL, Trino evidence projection and focused tests |
+| Add channel/currency | Validation and TypeScript unions, SQL predicates, analytics buckets/colors/legends, table filters/export and all source fixtures; multi-currency amounts require conversion policy, not blind summation |
+| Add detection rule | `integrations/flink-detection.sql`, alert schema/type, threshold documentation, sample reference detector and boundary/window tests; distinguish signals from graph evidence |
+| Add graph attributes | Governed graph views, Marketplace vertex/edge mapping, `server/graph.js` queries/result validation and evidence limits |
+| Add metric / visual | Pure source aggregation in `src/analytics.ts`, accessible rendering/tooltips in `src/PaymentTrends.tsx` or the appropriate component, no-data behavior and conservation/grain tests |
+| Change agent runtime | Actual deployment request/response mapping, auth, model/invocation provenance and failure tests; no template fallback in Live |
+| Add real banking data | Separate privacy/security review, identity/RBAC, retention/audit/encryption and production storage; this synthetic demo is not production-ready AML software |
+
+Test a small synthetic fixture first, including repeated counterparties, reversed
+edges, duplicate IDs, empty sources and an event-time boundary. Run:
+
+```bash
+npm test
+npm run check
+npm run build
+```
+
+In the browser, verify Live/Sample isolation, graph provenance, exports, keyboard
+and hover help, desktop/mobile layout and explicit failure states. Navigate
+between all menu options and return to the table: source records and its view
+state should persist without a document reload or an upstream query.
+The five-second background `/api/state` poll reads the local consumed-event
+cache, not Trino. **Refresh connections** is a deliberate upstream check;
+green status indicates a passed check with its recorded time, not proof of
+streaming ingestion or indefinite availability.
+
+Attribution in the app, metadata and these docs reads **Created by Partner SE
+Team** and **Kuldeep Sahu and CoE Team**. It identifies the team; it is not
+technical copy protection and does not change existing repository licensing.
 
 ## References
 

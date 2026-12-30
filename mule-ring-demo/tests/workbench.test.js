@@ -175,6 +175,38 @@ test("filtered CSV retains mode provenance, escapes spreadsheet formulas and pre
   assert.equal(JSON.stringify(rows), original);
 });
 
+test("source facts count distinct accounts and directed links without multiplying repeated transfers", () => {
+  const rows = [
+    {
+      ...payments[0],
+      source_account_id: "SYN-A",
+      destination_account_id: "SYN-B",
+      amount: 10,
+    },
+    {
+      ...payments[1],
+      source_account_id: "SYN-A",
+      destination_account_id: "SYN-B",
+      amount: 30,
+    },
+    {
+      ...payments[2],
+      source_account_id: "SYN-B",
+      destination_account_id: "SYN-A",
+      amount: 20,
+    },
+  ];
+  const result = paymentAnalytics(rows);
+  assert.equal(result.paymentCount, 3);
+  assert.equal(result.accountCount, 2);
+  assert.equal(result.linkCount, 2);
+  assert.equal(result.averageAmount, 20);
+  const empty = paymentAnalytics([]);
+  assert.equal(empty.accountCount, 0);
+  assert.equal(empty.linkCount, 0);
+  assert.equal(empty.averageAmount, null);
+});
+
 test("BI aggregates conserve payment count and volume across shares, intervals and heatmap cells", () => {
   const original = JSON.stringify(payments);
   const result = paymentAnalytics(payments);
@@ -564,6 +596,62 @@ test("JWT is an explicit alternative and failed exchange does not silently fall 
   await assert.rejects(failing.getToken(), /Exchange failed/);
 });
 
+test("Kafka OAuth uses the shared renewable AWC token provider without SCRAM credentials", async (t) => {
+  const config = configFromEnv({
+    AWC_TOKEN_URL: "https://awc.example/token",
+    AWC_CLIENT_ID: "test-id",
+    AWC_CLIENT_SECRET: "test-secret",
+    KAFKA_BROKERS: "broker.example:8443",
+    KAFKA_SASL_MECHANISM: "oauthbearer",
+  });
+  let kafkaOptions;
+  let exchanges = 0;
+  class TestKafka {
+    constructor(options) {
+      kafkaOptions = options;
+    }
+    producer() {
+      return { async connect() {}, async disconnect() {} };
+    }
+    consumer() {
+      return {
+        events: { CRASH: "crash", DISCONNECT: "disconnect" },
+        on() {},
+        async connect() {},
+        async disconnect() {},
+        async subscribe() {},
+        async run() {},
+      };
+    }
+  }
+  const services = createServices(
+    config,
+    {},
+    {
+      KafkaClient: TestKafka,
+      request: async () => {
+        exchanges++;
+        return {
+          access_token: "test-bearer",
+          token_type: "Bearer",
+          expires_in: 3600,
+        };
+      },
+    },
+  );
+  t.after(() => services.stop());
+  await services.start();
+  assert.equal(kafkaOptions.sasl.mechanism, "oauthbearer");
+  assert.equal(kafkaOptions.sasl.username, undefined);
+  assert.deepEqual(await kafkaOptions.sasl.oauthBearerProvider(), {
+    value: "test-bearer",
+  });
+  assert.deepEqual(await kafkaOptions.sasl.oauthBearerProvider(), {
+    value: "test-bearer",
+  });
+  assert.equal(exchanges, 1);
+});
+
 test("Trino collects paginated rows, surfaces errors, and refuses token-bearing cross-origin pagination", async () => {
   const config = {
     url: "https://trino.example",
@@ -738,6 +826,21 @@ test("AWC SQL renderer requires inputs, renders all artifacts and keeps secret-b
     await readFile(path.join(directory, "generated/governance.sql"), "utf8"),
     /team''s/,
   );
+  const oauthEnv = {
+    ...env,
+    KAFKA_SASL_MECHANISM: "oauthbearer",
+    KAFKA_FLINK_SASL_MECHANISM: "",
+    KAFKA_JAAS_CONFIG: "",
+    AWC_CLIENT_SECRET: "test\"quoted\\secret'value",
+  };
+  await run(process.execPath, [script], { cwd: directory, env: oauthEnv });
+  for (const name of ["flink-detection.sql", "flink-lakehouse.sql"]) {
+    const sql = await readFile(path.join(directory, "generated", name), "utf8");
+    assert.match(sql, /'properties.sasl.mechanism' = 'OAUTHBEARER'/);
+    assert.match(sql, /secured\.OAuthBearerLoginCallbackHandler/);
+    assert.ok(sql.includes('clientSecret="test\\"quoted\\\\secret\'\'value"'));
+    assert.doesNotMatch(sql, /\$\{/);
+  }
   await assert.rejects(
     run(process.execPath, [script], {
       cwd: directory,

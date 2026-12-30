@@ -19,9 +19,7 @@ CREATE TEMPORARY TABLE payments (
   'topic' = '${KAFKA_PAYMENTS_TOPIC}',
   'properties.bootstrap.servers' = '${KAFKA_BROKERS}',
   'properties.group.id' = 'axon-flink-detection-v1',
-  'properties.security.protocol' = 'SASL_SSL',
-  'properties.sasl.mechanism' = '${KAFKA_FLINK_SASL_MECHANISM}',
-  'properties.sasl.jaas.config' = '${KAFKA_JAAS_CONFIG}',
+  ${KAFKA_SECURITY_PROPERTIES}
   'scan.startup.mode' = 'earliest-offset',
   'format' = 'json',
   'json.fail-on-missing-field' = 'true',
@@ -43,9 +41,7 @@ CREATE TEMPORARY TABLE alerts (
   'connector' = 'kafka',
   'topic' = '${KAFKA_ALERTS_TOPIC}',
   'properties.bootstrap.servers' = '${KAFKA_BROKERS}',
-  'properties.security.protocol' = 'SASL_SSL',
-  'properties.sasl.mechanism' = '${KAFKA_FLINK_SASL_MECHANISM}',
-  'properties.sasl.jaas.config' = '${KAFKA_JAAS_CONFIG}',
+  ${KAFKA_SECURITY_PROPERTIES}
   'format' = 'json',
   'sink.delivery-guarantee' = 'at-least-once'
 );

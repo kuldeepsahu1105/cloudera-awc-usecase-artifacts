@@ -3,5 +3,6 @@
 ALTER TABLE axon.${TRINO_SCHEMA}.${TRINO_PAYMENTS_TABLE} SET (
   'owner' = '${DEMO_DATA_OWNER}',
   'classification' = 'synthetic,financial-demo',
-  'axon.lineage' = '["Streams Messaging:${KAFKA_PAYMENTS_TOPIC}","Streaming Analytics:axon-lakehouse-v1","Harmony Catalog:${HARMONY_WAREHOUSE}","Lakehouse Engine:${TRINO_CATALOG}.${TRINO_SCHEMA}.${TRINO_PAYMENTS_TABLE}"]'
+  'axon.source.status' = 'awaiting-stream-deployment',
+  'axon.lineage' = '["Planned (not deployed): Streams Messaging:${KAFKA_PAYMENTS_TOPIC}","Planned (not deployed): Streaming Analytics:axon-lakehouse-v1","Harmony Catalog:${HARMONY_WAREHOUSE}","Lakehouse Engine:${TRINO_CATALOG}.${TRINO_SCHEMA}.${TRINO_PAYMENTS_TABLE}"]'
 );

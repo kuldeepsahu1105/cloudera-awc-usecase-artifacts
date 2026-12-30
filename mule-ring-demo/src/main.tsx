@@ -39,7 +39,7 @@ import { Runbook } from "./Runbook";
 import { downloadText } from "./download";
 import { Tooltip } from "./Tooltip";
 import { paymentAnalytics } from "./analytics";
-import { ChannelShare, PaymentTrends } from "./PaymentTrends";
+import { ChannelShare, ChartOptions, PaymentTrends } from "./PaymentTrends";
 import "./styles.css";
 
 const empty: State = {
@@ -64,8 +64,15 @@ function App() {
     document.title = `${pageTitles[tab]} | Project Axon`;
   }, [tab]);
   const [mode, setMode] = useState<"live" | "sample" | null>(null);
-  const sample = mode === "sample";
   const [state, setState] = useState<State>(empty);
+  const sample = (mode || state.data_mode || "live") === "sample";
+  const [shareView, setShareView] = useState<"donut" | "pie">("donut");
+  const [volumeView, setVolumeView] = useState<"line" | "area" | "column">(
+    "line",
+  );
+  const [activityView, setActivityView] = useState<
+    "heatmap" | "stacked" | "table"
+  >("heatmap");
   const [services, setServices] = useState<Service[]>([]);
   const [preview, setPreview] = useState<Payment[]>([]);
   const [source, setSource] = useState<"staged" | "stream">("stream");
@@ -121,7 +128,6 @@ function App() {
         const result = await api<State>("/state");
         if (active) {
           setState(result);
-          if (mode === null && result.data_mode) setMode(result.data_mode);
         }
       } catch (problem) {
         if (active)
@@ -142,6 +148,7 @@ function App() {
     };
   }, [api]);
   function changeMode(next: "live" | "sample") {
+    if (next === (mode || state.data_mode || "live")) return;
     setMode(next);
     setState(empty);
     setServices([]);
@@ -298,9 +305,16 @@ function App() {
   const caseFile =
     state.cases.find((item) => item.case_id === activeCase) || state.cases[0];
   const displayed = source === "staged" ? preview : state.payments;
-  const connected = services.filter((service) =>
-    ["verified", "connected"].includes(service.state),
+  const connected = services.filter(
+    (service) =>
+      ["streams", "streaming", "harmony", "lakehouse"].includes(service.id) &&
+      ["verified", "connected"].includes(service.state),
   ).length;
+  const trinoVerified =
+    !sample &&
+    services.some(
+      (service) => service.id === "lakehouse" && service.state === "verified",
+    );
   const streamsConnected = services.some(
     (service) => service.id === "streams" && service.state === "connected",
   );
@@ -460,12 +474,25 @@ function App() {
             Financial crime analytics<span>/</span>
             <strong>{pageTitles[tab]}</strong>
           </div>
-          <span className="environment">
-            <span className="status-dot" />
-            {sample
-              ? "Sample demo · local fixtures"
-              : "Live AWC · synthetic payments"}
-          </span>
+          <Tooltip
+            content={
+              sample
+                ? "Explicit local Sample mode, not a live AWC connection."
+                : `Trino evidence-table read ${trinoVerified ? "passed" : "has not passed"}. Last connection check: ${checked ? new Date(checked).toLocaleString() : "not yet checked"}. Other services have separate checks; use Refresh connections to recheck.`
+            }
+          >
+            <span
+              className={`environment ${trinoVerified ? "connection-verified" : ""}`}
+              tabIndex={0}
+            >
+              <span className="status-dot" />
+              {sample
+                ? "Sample demo · local fixtures"
+                : trinoVerified
+                  ? "Live AWC · Trino verified"
+                  : "Live AWC · Trino not verified"}
+            </span>
+          </Tooltip>
         </header>
         <div className="main-content">
           <div className="page-heading">
@@ -561,344 +588,346 @@ function App() {
             </button>
           </div>
 
-          {(tab === "overview" || tab === "payments") && (
-            <>
-              <div className="metrics-strip">
-                <div>
-                  <span>
-                    {sample ? "Sample payments" : "Streamed payments"}
-                  </span>
-                  <strong>{state.payments.length.toLocaleString()}</strong>
-                  <small>
-                    <Radio size={12} />
-                    {sample ? "Local sample records" : "Kafka-consumed records"}
-                  </small>
-                </div>
-                <div>
-                  <span>Flagged patterns</span>
-                  <strong>{state.alerts.length}</strong>
-                  <small>
-                    {sample
-                      ? "Local reference screening"
-                      : "From Streaming Analytics"}
-                  </small>
-                </div>
-                <div>
-                  <span>Under investigation</span>
-                  <strong>
-                    {
-                      state.cases.filter((item) => item.status === "draft")
-                        .length
-                    }
-                  </strong>
-                  <small>Awaiting human approval</small>
-                </div>
-                <div>
-                  <span>Approved cases</span>
-                  <strong>
-                    {
-                      state.cases.filter((item) => item.status === "approved")
-                        .length
-                    }
-                  </strong>
-                  <small>
-                    <ShieldCheck size={12} />
-                    Decision recorded
-                  </small>
-                </div>
+          <section
+            aria-label="Payment workspace"
+            hidden={tab !== "overview" && tab !== "payments"}
+          >
+            <div className="metrics-strip">
+              <div>
+                <span>{sample ? "Sample payments" : "Streamed payments"}</span>
+                <strong>{state.payments.length.toLocaleString()}</strong>
+                <small>
+                  <Radio size={12} />
+                  {sample ? "Local sample records" : "Kafka-consumed records"}
+                </small>
               </div>
-              <div className="data-controls">
-                <div>
-                  <h2>
-                    {tab === "payments"
-                      ? "Payment event explorer"
-                      : "Payment activity behind signals"}
-                  </h2>
-                  <p>
-                    {source === "staged"
-                      ? "Unsent synthetic staging · not a live AWC stream"
-                      : sample
-                        ? "Sample payment fixture · not Kafka or Trino"
-                        : "Kafka-consumed synthetic events · most recent 5,000 retained"}
-                  </p>
-                </div>
-                <div className="actions">
-                  <div className="segmented" aria-label="Payment data source">
-                    <button
-                      aria-pressed={source === "staged"}
-                      onClick={() => setSource("staged")}
-                    >
-                      Staged example
-                    </button>
-                    <button
-                      aria-pressed={source === "stream"}
-                      onClick={() => setSource("stream")}
-                    >
-                      {sample ? "Sample records" : "AWC stream"}
-                    </button>
-                  </div>
-                  <button
-                    className="secondary-button"
-                    disabled={!!busy}
-                    onClick={generate}
-                  >
-                    <Play size={14} />
-                    {busy === "generate" ? "Generating..." : "Generate batch"}
-                  </button>
-                  <Tooltip
-                    content={
-                      sample
-                        ? !preview.length
-                          ? "Generate a synthetic batch first, then add all 24 events to the isolated sample store."
-                          : "Add the entire staged batch to local sample records and run reference screening. No AWC calls."
-                        : !streamsConnected
-                          ? "Publishing is unavailable until Streams Messaging is connected. Configure and refresh AWC connections, or explicitly select Sample demo."
-                          : !preview.length
-                            ? "Generate a synthetic batch before publishing."
-                            : "Publish the entire staged batch to Kafka. Table filters never change the batch."
-                    }
-                  >
-                    <button
-                      className="primary-button"
-                      aria-disabled={publishDisabled}
-                      onClick={() => {
-                        if (!publishDisabled) void publish();
-                      }}
-                    >
-                      <Send size={14} />
-                      {busy === "publish"
-                        ? "Processing..."
-                        : sample
-                          ? "Add to sample"
-                          : "Publish to AWC"}
-                    </button>
-                  </Tooltip>
-                </div>
+              <div>
+                <span>Flagged patterns</span>
+                <strong>{state.alerts.length}</strong>
+                <small>
+                  {sample
+                    ? "Local reference screening"
+                    : "From Streaming Analytics"}
+                </small>
               </div>
-              {tab === "overview" && (
-                <div className="analytics-grid">
-                  <Graph
-                    key={mode}
-                    payments={graphPayments}
-                    result={graph}
-                    source={graphSource}
-                  />
-                  <div className="charts-column">
-                    <section className="panel distribution">
-                      <div className="section-heading">
-                        <div>
-                          <h2>Volume by channel</h2>
-                          <p>
-                            {source === "staged"
-                              ? "Staged example"
-                              : sample
-                                ? "Sample records"
-                                : "Consumed events"}{" "}
-                            · USD
-                          </p>
-                        </div>
-                        <span className="chart-total">
-                          {money(analytics.totalAmount)}
-                        </span>
-                      </div>
-                      <div className="channel-distribution">
-                        <ChannelShare analytics={analytics} />
-                        <div
-                          className="bar-chart"
-                          role="group"
-                          aria-label={`Payment volume by channel. ${analytics.channels.map((channel) => `${channel.channel}: ${money(channel.amount)}`).join(". ")}`}
-                        >
-                          {analytics.channels.map(
-                            ({ channel, amount, count }) => {
-                              return (
-                                <Tooltip
-                                  key={channel}
-                                  content={`${channel}: ${money(amount)} across ${count} source payments. ${source === "staged" ? "Unsent staging" : sample ? "Local sample data" : "Kafka-consumed synthetic data"}.`}
-                                >
-                                  <div
-                                    className="bar-row"
-                                    tabIndex={0}
-                                    role="img"
-                                    aria-label={`${channel} payment volume: ${money(amount)}`}
-                                  >
-                                    <div>
-                                      <span>{channel}</span>
-                                      <strong>{money(amount)}</strong>
-                                    </div>
-                                    <div className="bar-track">
-                                      <span
-                                        style={{
-                                          width: `${(amount / maxAmount) * 100}%`,
-                                        }}
-                                      />
-                                    </div>
-                                  </div>
-                                </Tooltip>
-                              );
-                            },
-                          )}
-                        </div>
-                      </div>
-                    </section>
-                    <section className="panel activity-chart">
-                      <div className="section-heading">
-                        <div>
-                          <h2>Payment distribution</h2>
-                          <p>8 equal event-time intervals from the source</p>
-                        </div>
-                        <Activity size={18} />
-                      </div>
-                      <div
-                        className="histogram"
-                        role="group"
-                        aria-label={`Payment counts in successive intervals: ${counts.join(", ")}`}
-                      >
-                        {counts.map((count, index) => (
-                          <Tooltip
-                            key={index}
-                            content={
-                              displayed.length
-                                ? `Interval ${index + 1}: ${count} payments, approximately ${new Date(analytics.intervals[index].from!).toLocaleString()} to ${new Date(analytics.intervals[index].to!).toLocaleString()}. Counts use source events, not simulated live traffic.`
-                                : `Interval ${index + 1}: no payment events. Generate staging data, select Sample demo or connect the live stream.`
-                            }
-                          >
-                            <div
-                              tabIndex={0}
-                              role="img"
-                              aria-label={`Interval ${index + 1}: ${count} payments`}
-                            >
-                              <span className="histogram-value">{count}</span>
-                              <div
-                                style={{
-                                  height: `${(count / Math.max(1, ...counts)) * 62}px`,
-                                }}
-                              />
-                              <small>{index + 1}</small>
-                            </div>
-                          </Tooltip>
-                        ))}
-                      </div>
-                      <div className="chart-note">
-                        Observed event window · no simulated live traffic
-                      </div>
-                    </section>
-                  </div>
-                </div>
-              )}
-              {tab === "overview" && (
-                <PaymentTrends
-                  analytics={analytics}
-                  source={
-                    source === "staged"
-                      ? "Unsent staging"
-                      : sample
-                        ? "Local sample"
-                        : "Kafka-consumed synthetic data"
+              <div>
+                <span>Under investigation</span>
+                <strong>
+                  {state.cases.filter((item) => item.status === "draft").length}
+                </strong>
+                <small>Awaiting human approval</small>
+              </div>
+              <div>
+                <span>Approved cases</span>
+                <strong>
+                  {
+                    state.cases.filter((item) => item.status === "approved")
+                      .length
                   }
-                />
-              )}
-              <PaymentsTable
-                key={`${mode}-${source}`}
-                dataMode={`${sample ? "sample" : "live"}-${source}`}
-                rows={displayed}
-                title={
-                  source === "staged"
-                    ? "Synthetic payment staging"
+                </strong>
+                <small>
+                  <ShieldCheck size={12} />
+                  Decision recorded
+                </small>
+              </div>
+            </div>
+            <div className="data-controls">
+              <div>
+                <h2>
+                  {tab === "payments"
+                    ? "Payment event explorer"
+                    : "Payment activity behind signals"}
+                </h2>
+                <p>
+                  {source === "staged"
+                    ? "Unsent synthetic staging · not a live AWC stream"
                     : sample
-                      ? "Sample payment events"
-                      : "Streamed payment events"
-                }
-                source={
-                  source === "staged"
-                    ? "Generate a batch to explore controls. Publishing sends the whole batch, not selected rows."
-                    : "Search, filter, sort and select affect this table view only."
-                }
-              />
-              {tab === "overview" && (
-                <section className="panel alerts-panel">
-                  <div className="section-heading">
-                    <div>
-                      <h2>Detection queue</h2>
-                      <p>Screening signals are not proof of a mule ring.</p>
-                    </div>
-                    <span className="badge">{state.alerts.length} alerts</span>
-                  </div>
-                  {state.alerts.length ? (
-                    <>
-                      <div className="alert-list">
-                        {state.alerts.map((alert: Alert) => (
-                          <label className="alert-item" key={alert.alert_id}>
-                            <input
-                              type="radio"
-                              name="alert"
-                              checked={
-                                selectedAlert?.alert_id === alert.alert_id
-                              }
-                              onChange={() => setAlertId(alert.alert_id)}
-                            />
-                            <span className="badge amber">
-                              {alert.severity}
-                            </span>
-                            <strong>{alert.rule.replace("_", " ")}</strong>
-                            <span>{alert.account_id}</span>
-                            <span>
-                              {alert.counterparty_count} counterparties ·{" "}
-                              {money(alert.total_amount)}
-                            </span>
-                          </label>
-                        ))}
-                      </div>
-                      <div className="queue-footer">
-                        <span>
-                          {sample
-                            ? "Sample path: local evidence → dummy graph → labeled sample case template."
-                            : "Draft path: Lakehouse + Harmony → core graph enrichment → Agent Studio."}
-                        </span>
-                        <div className="actions">
-                          <button
-                            className="secondary-button"
-                            disabled={!!busy}
-                            onClick={enrich}
-                          >
-                            <Network size={15} />
-                            {busy === "graph"
-                              ? "Querying graph..."
-                              : "Analyze linked accounts"}
-                          </button>
-                          <button
-                            className="primary-button"
-                            disabled={!!busy}
-                            onClick={draft}
-                          >
-                            <Sparkles size={15} />
-                            {busy === "draft"
-                              ? "Drafting case..."
-                              : "Draft selected case"}
-                          </button>
-                        </div>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="empty-inline">
-                      <ShieldCheck size={25} />
+                      ? "Sample payment fixture · not Kafka or Trino"
+                      : "Kafka-consumed synthetic events · most recent 5,000 retained"}
+                </p>
+              </div>
+              <div className="actions">
+                <div className="segmented" aria-label="Payment data source">
+                  <button
+                    aria-pressed={source === "staged"}
+                    onClick={() => setSource("staged")}
+                  >
+                    Staged example
+                  </button>
+                  <button
+                    aria-pressed={source === "stream"}
+                    onClick={() => setSource("stream")}
+                  >
+                    {sample ? "Sample records" : "AWC stream"}
+                  </button>
+                </div>
+                <button
+                  className="secondary-button"
+                  disabled={!!busy}
+                  onClick={generate}
+                >
+                  <Play size={14} />
+                  {busy === "generate" ? "Generating..." : "Generate batch"}
+                </button>
+                <Tooltip
+                  content={
+                    sample
+                      ? !preview.length
+                        ? "Generate a synthetic batch first, then add all 24 events to the isolated sample store."
+                        : "Add the entire staged batch to local sample records and run reference screening. No AWC calls."
+                      : !streamsConnected
+                        ? "Publishing is unavailable until Streams Messaging is connected. Configure and refresh AWC connections, or explicitly select Sample demo."
+                        : !preview.length
+                          ? "Generate a synthetic batch before publishing."
+                          : "Publish the entire staged batch to Kafka. Table filters never change the batch."
+                  }
+                >
+                  <button
+                    className="primary-button"
+                    aria-disabled={publishDisabled}
+                    onClick={() => {
+                      if (!publishDisabled) void publish();
+                    }}
+                  >
+                    <Send size={14} />
+                    {busy === "publish"
+                      ? "Processing..."
+                      : sample
+                        ? "Add to sample"
+                        : "Publish to AWC"}
+                  </button>
+                </Tooltip>
+              </div>
+            </div>
+            {tab === "overview" && (
+              <div className="analytics-grid">
+                <Graph
+                  key={mode}
+                  payments={graphPayments}
+                  result={graph}
+                  source={graphSource}
+                />
+                <div className="charts-column">
+                  <section className="panel distribution">
+                    <div className="section-heading">
                       <div>
-                        <h3>
-                          {sample
-                            ? "No sample screening signals"
-                            : "No stream alerts received"}
-                        </h3>
+                        <h2>Volume by channel</h2>
                         <p>
-                          {sample
-                            ? "Generate a synthetic batch and add it to the sample demo."
-                            : "Connect Kafka and submit the Flink detection job. Staged examples do not create fake alerts."}
+                          {source === "staged"
+                            ? "Staged example"
+                            : sample
+                              ? "Sample records"
+                              : "Consumed events"}{" "}
+                          · USD
                         </p>
                       </div>
+                      <div className="chart-total">
+                        {money(analytics.totalAmount)}
+                        <ChartOptions
+                          label="Channel share presentation"
+                          options={["donut", "pie"]}
+                          value={shareView}
+                          onChange={setShareView}
+                        />
+                      </div>
                     </div>
-                  )}
-                </section>
-              )}
-            </>
-          )}
+                    <div className="channel-distribution">
+                      <ChannelShare analytics={analytics} variant={shareView} />
+                      <div
+                        className="bar-chart"
+                        role="group"
+                        aria-label={`Payment volume by channel. ${analytics.channels.map((channel) => `${channel.channel}: ${money(channel.amount)}`).join(". ")}`}
+                      >
+                        {analytics.channels.map(
+                          ({ channel, amount, count }) => {
+                            return (
+                              <Tooltip
+                                key={channel}
+                                content={`${channel}: ${money(amount)} across ${count} source payments. ${source === "staged" ? "Unsent staging" : sample ? "Local sample data" : "Kafka-consumed synthetic data"}.`}
+                              >
+                                <div
+                                  className="bar-row"
+                                  tabIndex={0}
+                                  role="img"
+                                  aria-label={`${channel} payment volume: ${money(amount)}`}
+                                >
+                                  <div>
+                                    <span>{channel}</span>
+                                    <strong>{money(amount)}</strong>
+                                  </div>
+                                  <div className="bar-track">
+                                    <span
+                                      style={{
+                                        width: `${(amount / maxAmount) * 100}%`,
+                                      }}
+                                    />
+                                  </div>
+                                </div>
+                              </Tooltip>
+                            );
+                          },
+                        )}
+                      </div>
+                    </div>
+                  </section>
+                  <section className="panel activity-chart">
+                    <div className="section-heading">
+                      <div>
+                        <h2>Payment distribution</h2>
+                        <p>8 equal event-time intervals from the source</p>
+                      </div>
+                      <Activity size={18} />
+                    </div>
+                    <div
+                      className="histogram"
+                      role="group"
+                      aria-label={`Payment counts in successive intervals: ${counts.join(", ")}`}
+                    >
+                      {counts.map((count, index) => (
+                        <Tooltip
+                          key={index}
+                          content={
+                            displayed.length
+                              ? `Interval ${index + 1}: ${count} payments, approximately ${new Date(analytics.intervals[index].from!).toLocaleString()} to ${new Date(analytics.intervals[index].to!).toLocaleString()}. Counts use source events, not simulated live traffic.`
+                              : `Interval ${index + 1}: no payment events. Generate staging data, select Sample demo or connect the live stream.`
+                          }
+                        >
+                          <div
+                            tabIndex={0}
+                            role="img"
+                            aria-label={`Interval ${index + 1}: ${count} payments`}
+                          >
+                            <span className="histogram-value">{count}</span>
+                            <div
+                              style={{
+                                height: `${(count / Math.max(1, ...counts)) * 62}px`,
+                              }}
+                            />
+                            <small>{index + 1}</small>
+                          </div>
+                        </Tooltip>
+                      ))}
+                    </div>
+                    <div className="chart-note">
+                      Observed event window · no simulated live traffic
+                    </div>
+                  </section>
+                </div>
+              </div>
+            )}
+            {tab === "overview" && (
+              <PaymentTrends
+                analytics={analytics}
+                volumeView={volumeView}
+                setVolumeView={setVolumeView}
+                activityView={activityView}
+                setActivityView={setActivityView}
+                source={
+                  source === "staged"
+                    ? "Unsent staging"
+                    : sample
+                      ? "Local sample"
+                      : "Kafka-consumed synthetic data"
+                }
+              />
+            )}
+            <PaymentsTable
+              key={`${mode}-${source}`}
+              dataMode={`${sample ? "sample" : "live"}-${source}`}
+              rows={displayed}
+              title={
+                source === "staged"
+                  ? "Synthetic payment staging"
+                  : sample
+                    ? "Sample payment events"
+                    : "Streamed payment events"
+              }
+              source={
+                source === "staged"
+                  ? "Generate a batch to explore controls. Publishing sends the whole batch, not selected rows."
+                  : "Search, filter, sort and select affect this table view only."
+              }
+            />
+            {tab === "overview" && (
+              <section className="panel alerts-panel">
+                <div className="section-heading">
+                  <div>
+                    <h2>Detection queue</h2>
+                    <p>Screening signals are not proof of a mule ring.</p>
+                  </div>
+                  <span className="badge">{state.alerts.length} alerts</span>
+                </div>
+                {state.alerts.length ? (
+                  <>
+                    <div className="alert-list">
+                      {state.alerts.map((alert: Alert) => (
+                        <label className="alert-item" key={alert.alert_id}>
+                          <input
+                            type="radio"
+                            name="alert"
+                            checked={selectedAlert?.alert_id === alert.alert_id}
+                            onChange={() => setAlertId(alert.alert_id)}
+                          />
+                          <span className="badge amber">{alert.severity}</span>
+                          <strong>{alert.rule.replace("_", " ")}</strong>
+                          <span>{alert.account_id}</span>
+                          <span>
+                            {alert.counterparty_count} counterparties ·{" "}
+                            {money(alert.total_amount)}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                    <div className="queue-footer">
+                      <span>
+                        {sample
+                          ? "Sample path: local evidence → dummy graph → labeled sample case template."
+                          : "Draft path: Lakehouse + Harmony → core graph enrichment → Agent Studio."}
+                      </span>
+                      <div className="actions">
+                        <button
+                          className="secondary-button"
+                          disabled={!!busy}
+                          onClick={enrich}
+                        >
+                          <Network size={15} />
+                          {busy === "graph"
+                            ? "Querying graph..."
+                            : "Analyze linked accounts"}
+                        </button>
+                        <button
+                          className="primary-button"
+                          disabled={!!busy}
+                          onClick={draft}
+                        >
+                          <Sparkles size={15} />
+                          {busy === "draft"
+                            ? "Drafting case..."
+                            : "Draft selected case"}
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="empty-inline">
+                    <ShieldCheck size={25} />
+                    <div>
+                      <h3>
+                        {sample
+                          ? "No sample screening signals"
+                          : "No stream alerts received"}
+                      </h3>
+                      <p>
+                        {sample
+                          ? "Generate a synthetic batch and add it to the sample demo."
+                          : "Connect Kafka and submit the Flink detection job. Staged examples do not create fake alerts."}
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </section>
+            )}
+          </section>
 
           {tab === "cases" && (
             <div className="case-layout">
@@ -1182,6 +1211,10 @@ function App() {
           )}
           <footer className="page-footer">
             <span>Project Axon · Use case 02</span>
+            <span className="creator-credit">
+              Created by Partner SE Team
+              <small>Kuldeep Sahu and CoE Team</small>
+            </span>
             <span>Synthetic banking data · Human-in-the-loop review</span>
           </footer>
         </div>

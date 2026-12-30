@@ -28,7 +28,11 @@ export function configFromEnv(env = process.env) {
     return parsed.toString().replace(/\/$/, "");
   };
   const mechanism = env.KAFKA_SASL_MECHANISM || "scram-sha-512";
-  if (!["plain", "scram-sha-256", "scram-sha-512"].includes(mechanism))
+  if (
+    !["oauthbearer", "plain", "scram-sha-256", "scram-sha-512"].includes(
+      mechanism,
+    )
+  )
     throw new Error("Unsupported Kafka SASL mechanism.");
   const brokers = (env.KAFKA_BROKERS || "")
     .split(",")
@@ -92,15 +96,17 @@ export function configFromEnv(env = process.env) {
       ssl: env.KAFKA_CA_FILE
         ? { ca: [readFileSync(env.KAFKA_CA_FILE, "utf8")] }
         : true,
-      ...(env.KAFKA_USERNAME
-        ? {
-            sasl: {
-              mechanism,
-              username: env.KAFKA_USERNAME,
-              password: env.KAFKA_PASSWORD,
-            },
-          }
-        : {}),
+      ...(mechanism === "oauthbearer"
+        ? { sasl: { mechanism } }
+        : env.KAFKA_USERNAME
+          ? {
+              sasl: {
+                mechanism,
+                username: env.KAFKA_USERNAME,
+                password: env.KAFKA_PASSWORD,
+              },
+            }
+          : {}),
       connectionTimeout: 8000,
       requestTimeout: 15000,
       retry: { retries: 2 },
