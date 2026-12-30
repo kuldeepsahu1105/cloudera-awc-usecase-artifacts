@@ -1,5 +1,12 @@
 # Bank Branch Analytics on Cloudera AWC 2.x
 
+> **Use case 02: Mule-account ring detection** — the new BI-style web app,
+> synthetic payment generator, core PuppyGraph enrichment and investigator review
+> workflow are in [`mule-ring-demo/`](mule-ring-demo/). See the
+> [AWC engine setup, integration and run guide](mule-ring-demo/docs/AWC_SETUP.md).
+> Live-service readiness is reported explicitly; PuppyGraph alone may use the
+> authorized dummy provider until its Marketplace deployment.
+
 An end-to-end analytics pipeline on **Cloudera Anywhere Cloud (AWC)** that turns raw bank branch and call-center data into governed tables, scheduled summaries, BI dashboards and AI-assisted insights.
 
 Every Cloudera service runs as its own AWC experience. All data stays in one place, either **Amazon S3** or **Cloudera Object Store (COS, Ozone-based)**, and all metadata stays in one place, the **AWS Glue Data Catalog**.

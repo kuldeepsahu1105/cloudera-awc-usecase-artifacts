@@ -1,0 +1,63 @@
+export type Payment = {
+  event_id: string;
+  event_time: string;
+  source_account_id: string;
+  destination_account_id: string;
+  amount: number;
+  currency: "USD";
+  channel: "mobile" | "web" | "branch";
+  synthetic: true;
+};
+export type Alert = {
+  alert_id: string;
+  account_id: string;
+  rule: "FAN_IN" | "FAN_OUT";
+  window_start: string;
+  window_end: string;
+  payment_count: number;
+  counterparty_count: number;
+  total_amount: number;
+  severity: "high" | "medium";
+  synthetic: true;
+};
+export type Service = {
+  id: string;
+  name: string;
+  state: string;
+  detail: string;
+};
+export type GraphResult = {
+  provider: "dummy" | "puppygraph";
+  account_id: string;
+  cycles: string[][];
+  linked_accounts: string[];
+  query_id: string;
+  limitations: string[];
+};
+export type Case = {
+  case_id: string;
+  status: "draft" | "approved";
+  created_at: string;
+  narrative: string;
+  model: string;
+  invocation_id: string;
+  evidence: {
+    alert: Alert;
+    payments: Payment[];
+    graph: GraphResult;
+    governance: {
+      owner: string;
+      qualified_name: string;
+      classification: string[];
+      lineage: string[];
+    };
+  };
+  approval?: { reviewer: string; note: string; at: string };
+};
+export type State = {
+  payments: Payment[];
+  alerts: Alert[];
+  cases: Case[];
+  reviewer: string;
+  published: string[];
+};

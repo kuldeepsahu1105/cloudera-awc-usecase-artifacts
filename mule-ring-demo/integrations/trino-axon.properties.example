@@ -1,0 +1,16 @@
+# Add as axon.properties in Lakehouse Engine configuration.
+# Reference template: check properties against your deployed Trino version.
+# Inject real values through the engine's secret configuration, not Git.
+connector.name=iceberg
+iceberg.catalog.type=rest
+iceberg.rest-catalog.uri=<HARMONY_URL>
+iceberg.rest-catalog.warehouse=<HARMONY_WAREHOUSE>
+iceberg.rest-catalog.security=OAUTH2
+iceberg.rest-catalog.oauth2.server-uri=<AWC_TOKEN_URL>
+iceberg.rest-catalog.oauth2.credential=<AWC_CLIENT_ID>:<AWC_CLIENT_SECRET>
+iceberg.rest-catalog.vended-credentials-enabled=true
+fs.native-s3.enabled=true
+# For COS instead of S3, configure its verified endpoint and storage identity:
+# s3.endpoint=<COS_HTTPS_S3_ENDPOINT>
+# s3.path-style-access=true
+# s3.region=<COS_REGION>

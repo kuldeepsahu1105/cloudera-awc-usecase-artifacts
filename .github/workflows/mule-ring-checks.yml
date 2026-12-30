@@ -1,0 +1,23 @@
+name: Mule ring workbench checks
+on:
+  push:
+    paths: ["mule-ring-demo/**", ".github/workflows/mule-ring-checks.yml"]
+  pull_request:
+    paths: ["mule-ring-demo/**", ".github/workflows/mule-ring-checks.yml"]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mule-ring-demo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: mule-ring-demo/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test && npm run check && npm run build
