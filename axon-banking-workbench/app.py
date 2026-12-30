@@ -1,4 +1,4 @@
-"""Local, read-only workbench for Project Axon's AWC banking data."""
+"""Banking Analytics: a local, read-only app for Project Axon's AWC banking data."""
 
 import json
 import logging
@@ -110,7 +110,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 body = json.dumps(load_data(), default=str).encode()
             except Exception:
-                LOG.exception("Unable to load workbench data")
+                LOG.exception("Unable to load Banking Analytics data")
                 self.send_json(503, {"error": "Data unavailable. Check the server configuration and logs, then retry."})
                 return
             self.send_response(200)
@@ -143,5 +143,5 @@ if __name__ == "__main__":
     load_config()
     logging.basicConfig(level=logging.INFO)
     server = ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("PORT", "8080"))), Handler)
-    LOG.info("Workbench listening on http://127.0.0.1:%s", server.server_port)
+    LOG.info("Banking Analytics listening on http://127.0.0.1:%s", server.server_port)
     server.serve_forever()

@@ -1,11 +1,11 @@
-# Axon banking workbench
+# Banking Analytics
 
 A read-only, local web app for exploring Project Axon banking data alongside Cloudera Data Visualization (CDV). It provides branch service, customer, campaign and branch operations workflows, with charts, search, filters, sortable and selectable tables, pagination and related-record details. It does not write to the source tables or change CDV filters.
 
 ## 1. Prepare Project Axon on AWC
 
 1. Follow the [Project Axon AWC setup guide](https://github.com/cloudera/End2EndLabs/blob/main/Project-Axon/AWC/README.md) to deploy the pipeline, configure Glue and connect Cloudera Lakehouse Engine (Trino) to the `glue` catalog. The app expects the table names and columns in the [Glue setup SQL](https://github.com/cloudera/End2EndLabs/blob/main/Project-Axon/AWC/CLE/glue_catalog_database_setup.sql).
-2. Ensure the pipeline has populated the tables and that the Trino identity has read access to them. The workbench uses the following tables:
+2. Ensure the pipeline has populated the tables and that the Trino identity has read access to them. Banking Analytics uses the following tables:
 
    | Workflow | Main table(s) | Related details |
    | --- | --- | --- |
@@ -77,7 +77,7 @@ AXON_DATA_SOURCE=sample python app.py
 
 Alternatively, set `AXON_DATA_SOURCE=sample` in `.env`. Sample mode needs the installed Python dependencies but no Trino connection. The UI labels its illustrative records as sample data; they are not the CDV dashboard's data. Set `AXON_DATA_SOURCE=trino` (or remove it from both `.env` and the environment) to return to live mode.
 
-## Using the workbench
+## Using Banking Analytics
 
 Choose a workflow, enter search and applicable branch ID, status and date filters, then select **Apply filters**. **Clear** resets them. Sort via table headings; select a row to inspect its details and related records; use Previous and Next to page through results. Filters change the displayed view only, not the underlying records. Refresh reloads from the selected source.
 
