@@ -61,7 +61,11 @@ were directly inserted into Trino or substituted from Sample mode. CSA project
 and connector APIs work, including registered Kafka/Iceberg connectors, but the
 two use-case jobs have not been submitted. Agent Studio's authenticated
 endpoint registry and deployment inventory both return zero available entries.
-A Ranger/topic administrator and an approved model/runtime are needed before
+Separately, AWC AI Gateway and Inference reports `axon-model-endpoint` and
+`maui-bedrock` running; an authenticated synthetic prompt to the former returned
+a model response and invocation ID. That is not an Agent Studio case-agent
+invocation. A Ranger/topic administrator, Agent Studio model registration,
+case-agent deployment and a verified invocation adapter are still needed before
 end-to-end live flow can be accepted. PuppyGraph remains the authorized dummy,
 not an installed Marketplace engine. Planned CSM/CSA lineage is explicitly
 marked not deployed; metadata properties are not Ranger policies.

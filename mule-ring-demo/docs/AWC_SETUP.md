@@ -61,15 +61,18 @@ Observations on December 30, 2026 are a snapshot, not continuing availability:
 | Streams Messaging | Actual TLS/OAUTHBEARER authentication and metadata succeeded; three brokers discovered | Demo topic creation denied with **TOPIC_AUTHORIZATION_FAILED (29)**; administrator must grant topic/group access |
 | Streaming Analytics | Authenticated project API and Kafka/Iceberg connector registrations verified | Submit the two use-case jobs after Kafka permissions are fixed; validate runtime dependencies, checkpoints and actual output |
 | Harmony Catalog | Existing INTERNAL `harmonycatalog` reused; native management/config/loadTable/updateTable and app metadata check passed | End-to-end streaming ingestion; retain planned lineage labels until observed |
-| Agent Studio | Authenticated model endpoint registry and deployment inventory each returned **zero available entries** | Configure an approved model endpoint, deploy the case agent and verify native invocation/response mapping |
+| AI Gateway and Inference | `axon-model-endpoint` and `maui-bedrock` report running; an authenticated synthetic prompt to `axon-model-endpoint` returned a model response and invocation ID | Confirm the intended model is approved for the data, and register it with the intended Agent Studio instance |
+| Agent Studio | The separately deployed Studio's authenticated model registry and agent deployment inventory each returned **zero available entries** | Connect the selected model, deploy the case agent and verify native invocation/response mapping |
 | PuppyGraph | User identifies AWC Marketplace option; not installed here | Marketplace deployment and graph mapping; dummy is selected until then |
 
 Only the dedicated schema/table/views and their metadata were provisioned;
 existing Axon Glue tables and shared engines were not replaced. Successful
 metadata/table checks do not prove every object-store service or streaming path
-is healthy. **Live end-to-end acceptance remains blocked** by Kafka authorization
-and the missing approved agent runtime. No direct Trino inserts, local screening
-or template case text were used to disguise those gaps.
+is healthy. **Live end-to-end acceptance remains blocked** by Kafka authorization,
+undeployed streaming jobs, and the missing configured case agent and invocation
+adapter. Model availability alone does not establish an Agent Studio integration.
+No direct Trino inserts, local screening or template case text were used to
+disguise those gaps.
 
 ### Choose the setup method
 
@@ -187,6 +190,7 @@ Set all nonsecret endpoint values from your environment. Observed coedemoga valu
 | Harmony REST | `https://coedemoga-cle-harmony-catalog-api.coedemoga-cle-cluster.coedemoga.clouderapartners.click/api/catalog` |
 | Harmony API docs | `https://coedemoga-cle-harmony-catalog-api.coedemoga-cle-cluster.coedemoga.clouderapartners.click/docs` |
 | Agent Studio | `https://studio.coedemoga-cas-cluster.coedemoga.clouderapartners.click/` |
+| AI Gateway and Inference | `https://coedemoga-caii-2-caii.coedemoga-caii2-cluster.coedemoga.clouderapartners.click` |
 
 These are not public unauthenticated APIs. Replace with your own environment
 values. Do not paste credentials, JWTs, cookies or secret-bearing screenshots in
@@ -611,14 +615,30 @@ the case evidence.
 Agent Studio's actual authenticated registry
 `GET /api/v1/llm-endpoints` returned `items: []`, and factory
 `GET /api/v1/agent-deployment` returned `items: []` for this workload.
+These are inventories of that Studio instance, **not all AWC models**.
+The separate AI Gateway and Inference engine exposes the running OpenAI-compatible
+`axon-model-endpoint` (`Qwen/Qwen2.5-7B-Instruct`) and the running external
+`maui-bedrock` gateway. On December 30, 2026 an authenticated request containing
+only a harmless test prompt to `axon-model-endpoint` returned an actual response
+and invocation ID. This did not invoke an Agent Studio agent or send case evidence.
+The console's `GET /api/v1/console/platform-experiences/ai-chat/readiness` and
+the inference engine's `GET /api/v1/deployments` and
+`GET /api/v1/ai-gateway/endpoints` can rediscover caller-visible models; engine
+status and test success may change. The AWC access-key authentication method is
+described in section 2. Do not copy tokens or secrets into documentation.
+
 The deployed UI's `/config/config.js` identifies the actual factory, registry
 and LLM endpoint-management origins; those are not automatically agent invocation
 URLs. Deploy and
 configure a real agent before enabling drafting:
 
-1. Select an approved model/runtime; set model credentials in the deployment's
-   secret store. Use [`agent-instructions.txt`](../integrations/agent-instructions.txt).
-   Register/test its endpoint in Agent Studio before creating the case agent.
+1. Select an approved existing model/runtime and verify its data-handling rules;
+   the Bedrock gateway is external and must not receive banking evidence without
+   the organization's approval. Configure the required credentials in the
+   deployment's secret store. Use [`agent-instructions.txt`](../integrations/agent-instructions.txt).
+   Register/test its endpoint in the intended Agent Studio instance before
+   creating the case agent. The model endpoint's OpenAI chat URL is not the
+   app's Agent Studio invocation adapter.
    An AWC access key authorizes platform APIs; it does not create or pay for a
    model provider. Do not use an unapproved external model with banking evidence.
 2. Give the agent only the provided evidence and required invocation access;
