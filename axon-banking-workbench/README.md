@@ -1,10 +1,20 @@
 # Banking Analytics
 
+**Created by Partner SE Team - Kuldeep Sahu and CoE Team.**
+
 A read-only, local web app for exploring Project Axon banking data alongside Cloudera Data Visualization (CDV). It provides branch service, customer, transaction, campaign and branch operations workflows, with charts, search, filters, sortable and selectable tables, pagination and related-record details. It does not write to the source tables or change CDV filters.
+
+For a complete checkout-to-demo walkthrough, API reference, data onboarding and table/visual extension instructions, see the [Setup and integration guide](docs/SETUP_AND_EXTENDING.md). The [repository pipeline guide](../README.md) and [searchable user guide](../user-guide.html) describe the upstream AWC experiences and assets included in this checkout.
+
+## Attribution and licensing
+
+The app displays creator attribution in its header, expanded navigation and footer, and includes author metadata. Keep the creator credit visible in demos and documentation so the team's contribution remains identifiable.
+
+Attribution is not copy protection and can be removed by someone who modifies the source. This repository's existing [Apache License 2.0](../LICENSE) is unchanged; it permits reuse subject to its terms. This branding does not establish exclusive ownership, add access controls or impose new licensing restrictions.
 
 ## 1. Prepare Project Axon on AWC
 
-1. Follow the [Project Axon AWC setup guide](https://github.com/cloudera/End2EndLabs/blob/main/Project-Axon/AWC/README.md) to deploy the pipeline, configure Glue and connect Cloudera Lakehouse Engine (Trino) to the `glue` catalog. The app expects the table names and columns in the [Glue setup SQL](https://github.com/cloudera/End2EndLabs/blob/main/Project-Axon/AWC/CLE/glue_catalog_database_setup.sql).
+1. Follow the [Project Axon AWC setup guide](../README.md#5-step-by-step-setup) to deploy the pipeline, configure Glue and connect Cloudera Lakehouse Engine (Trino) to the `glue` catalog. The app expects the table names and columns in the [Glue setup SQL](../CLE/glue_catalog_database_setup.sql).
 2. Ensure the pipeline has populated the tables and that the Trino identity has read access to them. Banking Analytics uses the following tables:
 
    | Workflow | Main table(s) | Related details |
@@ -96,7 +106,7 @@ The green **Connected · Live Trino** indicator appears only after a fresh succe
 
 ## Data alignment and interpretation
 
-- The CDV export includes feedback by type and customer counts by status; the workbench includes comparable categories but applies its own filters. Campaigns use the same campaign-to-season inner join as CDV's `season_dataset`. See the [CDV dashboard export](https://github.com/cloudera/End2EndLabs/blob/main/Project-Axon/AWC/CDV/visuals_1792760060935_glue.json).
+- The CDV export includes feedback by type and customer counts by status; the workbench includes comparable categories but applies its own filters. Campaigns use the same campaign-to-season inner join as CDV's `season_dataset`. See the [CDV dashboard export](../CDV/visuals_1792760060935_glue.json).
 - Feedback and daily operations join branch IDs to a branch lookup grouped by ID. Every underlying feedback or operation row is retained, including repeated fact IDs. If a branch ID has conflicting names, it is shown as **Multiple branch names** with its ID rather than choosing an arbitrary name. This avoids multiplying fact rows when the source has multiple branch records per ID, so counts can differ from CDV's raw joins.
 - Campaign tables and charts count **joined campaign-season rows**, not distinct campaigns. Multiple matching season records may repeat a campaign. Season sales, revenue and retention describe the season, not the individual campaign; campaign performance records are shown separately.
 - Customer transactions match the customer's accounts using `account_number`; an `EXISTS` lookup prevents duplicate account rows from multiplying transaction rows. Transaction details show accounts with the same account number and link to their associated customers. The source does not establish historical ownership or transfer counterparties, and shared/reused account numbers may link records to more than one customer. Branch transactions and tasks are associated by branch ID, not necessarily the date or specific selected operation. Calls, accounts, feedback and enrollments are contextual lookups, not CDV dashboard filters. A failed related section is shown as unavailable without hiding other sections.

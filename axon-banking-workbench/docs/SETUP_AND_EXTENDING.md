@@ -1,0 +1,248 @@
+# Banking Analytics: setup, integration and extension guide
+
+**Created by Partner SE Team - Kuldeep Sahu and CoE Team.**
+
+This guide covers running the web app, connecting it to Project Axon data on AWC, checking the integration and adding datasets or visualizations. It requires no private configuration from the original demo. Use your own authorized endpoints and credentials. For workflow semantics and attribution/licensing, see the [app README](../README.md).
+
+## Choose your starting point
+
+| Goal | Required services | Start here |
+| --- | --- | --- |
+| Offline UI demonstration | Git, Python 3 and the app's Python packages | Checkout and sample quick start |
+| Live banking exploration | AWC console, Lakehouse Engine, accessible `glue` tables and a read-authorized identity | Configure live access |
+| Build the upstream use case | Generator, DataFlow, object storage, Glue and Lakehouse Engine | Prepare the data pipeline |
+| Add a dataset or visual | Existing app checkout plus a tested data contract | Extend tables and workflows |
+
+Node.js is needed only for JavaScript tests and syntax checks, not for running the app. The app is plain Python HTTP plus browser JavaScript/CSS; there is no npm build or separate frontend service.
+
+## Architecture and boundaries
+
+```mermaid
+flowchart LR
+    Generator[Project Axon generator] --> DataFlow[DataFlow ingestion]
+    DataFlow --> Storage[Object storage / Parquet]
+    Storage --> Trino[Lakehouse Engine / Trino]
+    Glue[Glue table metadata] --> Trino
+    Console[AWC access-key token API] --> Python[Local Python app]
+    Trino --> Python
+    Python --> Browser[Banking Analytics browser UI]
+    Trino --> CDV[Separate CDV dashboards]
+```
+
+The Python process holds credentials and tokens; browsers send workflow/filter requests, never SQL or access keys. The app queries existing tables and does not deploy AWC services, ingest records, create tables or change CDV dashboards. CDV is a separate client: its filters and refresh state are not synchronized with this app.
+
+Spark summaries, Airflow scheduling and AI Visual are optional upstream capabilities documented in the repository; they are not required for these five web-app workflows. This banking app does not call an AI agent or detect mule rings. Cross-app integration would require a verified account-ID crosswalk and a permission contract.
+
+## Checkout and sample quick start
+
+```bash
+git clone --branch axon-banking-workbench \
+  https://github.com/kuldeepsahu1105/cloudera-awc-usecase-artifacts.git
+cd cloudera-awc-usecase-artifacts/axon-banking-workbench
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+AXON_DATA_SOURCE=sample PORT=8080 python app.py
+```
+
+Open <http://127.0.0.1:8080/>. Keep that terminal running; Ctrl+C stops it. On Windows, activate with `.venv\Scripts\activate` and set environment variables using the shell's syntax. The sample data contains a few illustrative records, not a full banking simulation. It is explicitly labeled and never used automatically to mask live failures.
+
+Check the sample endpoint in another terminal:
+
+```bash
+curl --fail --silent --show-error \
+  'http://127.0.0.1:8080/api/workflow?workflow=transactions&source=sample' \
+  | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["source"], d["total"])'
+```
+
+Expected output is `sample 2` for the bundled transaction fixtures. If the port is occupied, choose another `PORT` and change the browser/curl URLs accordingly.
+
+## Prepare the data pipeline
+
+All pipeline definitions and dashboard exports are included in the repository. Follow the [step-by-step pipeline guide](../../README.md#5-step-by-step-setup) for service-specific console operations, environment-specific substitutions and policies.
+
+| Stage | Included reference or asset | Completion check |
+| --- | --- | --- |
+| Generate test records | [Generator setup](../../README.md#step-1-deploy-the-dummy-data-generator) | DataFlow can reach the configured generator endpoints |
+| Ingest to storage | [DataFlow setup](../../README.md#step-2-ingest-with-cloudera-dataflow-into-s3), [flow JSON](../../CDF/Project-axon-banking.json) | Records arrive as correctly typed Parquet at the intended storage locations |
+| Register metadata | [Glue setup](../../README.md#step-3-prepare-aws-glue), [table SQL](../../CLE/glue_catalog_database_setup.sql) | Database, columns, formats and locations match the stored files |
+| Expose tables to SQL | [Lakehouse Engine setup](../../README.md#step-4-connect-cloudera-lakehouse-engine-trino-to-glue) | The authorized identity can read `glue` metadata and records |
+| Optional summaries | [Spark job](../../CDE/CallCenterInteractionSummary_CDE.py), [Airflow DAG](../../CWO/Dag_job_glue.py) | Jobs run and their summary output is queryable |
+| Optional BI dashboards | [CDV setup](../../README.md#step-9-connect-cloudera-data-visualization-to-trino), [dashboard export](../../CDV/visuals_1792760060935_glue.json) | Imported datasets point to the same catalog and intended tables |
+
+Replace sample storage paths, regions and endpoints in the upstream assets for your environment before deployment. Do not blindly execute all DDL against a populated catalog. Use an isolated test namespace for new datasets and obtain approval for infrastructure or table writes.
+
+The web-app runtime needs read access to every table used by a selected workflow, including its related-record queries. Storage and catalog access must also work for the Lakehouse Engine service. An AWC access key does not itself guarantee table permissions.
+
+Run these read-only checks in your authorized Trino client or Data Explorer:
+
+```sql
+SHOW CATALOGS;
+SHOW SCHEMAS FROM glue;
+SHOW TABLES FROM glue.core_banking_db;
+SHOW COLUMNS FROM glue.core_banking_db.feedback;
+SELECT count(*) FROM glue.core_banking_db.feedback;
+SELECT count(*) FROM glue.core_banking_db."transaction";
+```
+
+Compare actual columns with the [Glue SQL](../../CLE/glue_catalog_database_setup.sql) and `WORKFLOWS`/`DETAILS` in [workflows.py](../workflows.py). The `"transaction"` identifier is quoted intentionally.
+
+## Configure live access
+
+From the app directory, create a private local configuration:
+
+```bash
+cp .env.example .env
+chmod 600 .env
+```
+
+Edit the placeholders using your own environment values. Do not paste access keys into shared terminals, chat, screenshots or tracked files.
+
+| Variable | Meaning | Default or requirement |
+| --- | --- | --- |
+| `AXON_DATA_SOURCE` | Startup source: `trino` or `sample` | `trino` |
+| `AXON_AUTH_MODE` | `access_key` or explicit `jwt` alternative | `access_key` |
+| `AWC_CONSOLE_URL` | HTTPS console origin, with no path/query | Required for access-key mode |
+| `AWC_CLIENT_ID`, `AWC_CLIENT_SECRET` | AWC access-key pair | Required for access-key mode |
+| `TRINO_HOST` | Lakehouse Engine hostname only, without scheme/path | Required for live queries |
+| `TRINO_PORT` | HTTPS endpoint port | `443` |
+| `TRINO_USER` | Authorized Trino identity | Required; use least privilege |
+| `TRINO_TOKEN` | Direct short-lived token | Required only in `jwt` mode |
+| `AWC_CA_BUNDLE`, `TRINO_CA_BUNDLE` | Trusted CA bundle file paths | Optional; TLS verification stays enabled |
+| `PORT` | Local web-app listening port | `8080` |
+
+The `.env` file is loaded from the app directory; process environment variables take precedence. Stop a sample-mode process and start a new live-mode process:
+
+```bash
+AXON_DATA_SOURCE=trino AXON_AUTH_MODE=access_key python app.py
+```
+
+The backend exchanges the access key at the console's `/api/v1/auth/access-keys/token` endpoint. Tokens stay in memory and are refreshed before expiry. Changing `.env` or backend Python code requires a restart. Direct JWT mode does not refresh tokens automatically; use the [JWT instructions](../README.md#alternative-supply-a-jwt-directly) only when explicitly needed.
+
+Use protected environment injection instead of `.env` when available. Never embed credentials in browser assets or URLs. Do not use another team's private runtime files as setup prerequisites.
+
+## Verify the integration
+
+With the live server running, check every workflow:
+
+```bash
+python3 - <<'PY'
+import json
+from urllib.request import urlopen
+
+for workflow in ("service", "customers", "transactions", "campaigns", "operations"):
+    url = f"http://127.0.0.1:8080/api/workflow?workflow={workflow}&source=trino"
+    with urlopen(url, timeout=120) as response:
+        data = json.load(response)
+        assert data["source"] == "trino"
+        print(workflow, response.status, data["total"],
+              "analytics errors:", list(data.get("analytics_errors", {})))
+PY
+```
+
+This outputs counts, not customer records or credentials. HTTP 200 can still contain `analytics_errors`; related-record endpoints can contain `section_errors`. Check those fields rather than treating every 200 response as full integration success. Zero rows can be valid; compare source ingestion and selected filters before concluding the connection failed.
+
+In the browser, confirm fresh live success shows green **Connected · Live Trino**, select a record in each workflow, inspect its related sections, apply a filter and use **Refresh data**. Switch to Sample and back; it must remain an explicit choice. A reused view shows **Live snapshot · Trino** with its original fetch time, not a new connectivity check.
+
+Live workflow, analytics and detail queries have been exercised against an AWC instance using access-key authentication. That does not verify your environment's deployment, policies or future schema changes. Do not use fixed demo counts as acceptance criteria.
+
+## HTTP API reference
+
+The server listens only on localhost and has no application-user authentication. These are local read endpoints, not a public API.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /` | Browser app; initial selected source comes from server configuration |
+| `GET /api/workflow` | Filtered count, charts, analytics and a page of workflow rows |
+| `GET /api/details` | Related-record sections for a selected workflow identifier |
+| `GET /api/workbench` | Older aggregate endpoint; current UI uses the workflow API |
+
+For `/api/workflow`, pass `workflow=service|customers|transactions|campaigns|operations`. Optional parameters:
+
+| Parameter | Contract |
+| --- | --- |
+| `source` | `trino` or `sample`; omitted means the server default |
+| `q` | Case-insensitive substring search, up to 120 characters |
+| `status` | Exact case-insensitive match, up to 120 characters; unavailable for operations |
+| `branch` | Non-negative integer of at most nine digits; service/customers/transactions/operations only |
+| `from`, `to` | `YYYY-MM-DD` boundaries on the workflow's record date |
+| `customer_id` | Exact numeric customer filter; customers workflow only |
+| `page` | Zero-based page, 0 through 400; 25 records per page |
+| `sort`, `direction` | Workflow-specific allowed sort key, and `asc` or `desc`; default `date`, `desc` |
+
+Allowed sort keys are listed in `WORKFLOWS[workflow]["sort"]`. Duplicate query parameters and invalid supported filter values produce HTTP 400. Connection/query failures produce HTTP 503, not sample results.
+
+Workflow responses include `source`, `rows`, `total`, `chart`, `secondary_chart`, `analytics`, `analytics_errors`, `page` and `page_size`. `analytics.trend` contains `day`/`value` pairs; `analytics.heatmap` contains `category`/`series`/`value` cells. The browser adds its own fetch timestamp and bounded in-memory cache; that timestamp is not an upstream ingestion watermark.
+
+For `/api/details`, pass `workflow`, `source` and numeric `id`:
+
+| Workflow | Identifier sent as `id` |
+| --- | --- |
+| service / customers | `customer_id` |
+| transactions | `account_number` |
+| campaigns | `campaignid` |
+| operations | `branch_id` |
+
+Detail identifiers currently must fit a non-negative signed 32-bit integer. Extending to string or larger identifiers requires coordinated validation, SQL and UI changes, not an unchecked cast. Responses contain `sections` and optional `section_errors`. Limits are 25 related records per section.
+
+## Extend tables and workflows
+
+### Onboard new data safely
+
+1. Define the row grain, identifiers, timestamps/time zone, null handling and category meanings. Document whether records are facts, snapshots or repeated observations.
+2. Add ingestion/storage/catalog definitions through the upstream pipeline, not through the web app. Validate file types, partition discovery and expected schema in a test namespace.
+3. Confirm read permissions and network access with the same identity used by the app. Check counts, date ranges and join cardinalities before exposing the dataset.
+4. Preserve fact rows, even when IDs repeat legitimately. Group ambiguous lookup tables or use `EXISTS` when appropriate to prevent join multiplication; do not deduplicate facts just to make counts match a dashboard.
+5. Add an explicit sample fixture and label its synthetic values. Never use sample fixtures as a fallback for a failed new integration.
+
+### Add a new read-only workflow
+
+For example, an **account alerts** dataset could contain `alert_id`, `account_number`, `alert_date`, `alert_type`, `alert_status` and `description`. This is a proposed contract, not a deployed table or a claim that the existing data detects fraud.
+
+| File | Required changes |
+| --- | --- |
+| [workflows.py](../workflows.py) | Add a fixed `WORKFLOWS` spec: source, selected columns, search, date, category, secondary category, identifier and allowed sort keys; add supported filters and `DETAILS` queries |
+| [workflows.py](../workflows.py), sample functions | Add fixtures and update workflow rows, filter fields, sort mappings, category counts and detail routing |
+| [app.js](../app.js) | Add `configs` and `columns`, record labels, detail facts and contextual related sections |
+| [index.html](../index.html) | Add an accessible navigation button with the new `data-workflow` value |
+| [test_app.py](../test_app.py) | Test filter parameterization, sample counts, related identifiers, join behavior and failure reporting |
+| [test_app.js](../test_app.js) | Extend cache tests only if request identity or invalidation behavior changes |
+| Docs | Record schema, permissions, grain, limits, source labels and validation evidence |
+
+Table identifiers and sort expressions must be trusted code constants. Use `?` placeholders for user-supplied values; do not allow arbitrary SQL, table names or expressions from the browser. Adding an aggregate or detail query must preserve cursor/connection cleanup and surface errors explicitly.
+
+### Add a metric or visual
+
+Reuse existing aggregates for presentation-only changes, as the pie/donut and line/area switches do. Add a new server-side aggregate only when the required statistic is not present; apply the same filters before pagination and provide a sample implementation and focused test.
+
+Use the [CDV export](../../CDV/visuals_1792760060935_glue.json) as a reference, but reproduce the dataset grain and filter semantics before comparing totals. Never average an already averaged metric without weights, sum multiple currencies as one balance, label campaign-season joined rows as distinct campaigns, or infer transfer edges from single-account transactions.
+
+Every visualization needs readable values, descriptive labels, honest empty/error states, keyboard/touch usability and bounded category/date limits. Label omitted categories and missing dates. The app's line uses the latest 14 valid dates with records; the top-eight distributions and heatmap do not represent every category.
+
+## Tests, releases and troubleshooting
+
+From the app directory:
+
+```bash
+python3 -m unittest -v test_app.py
+node --test test_app.js
+node --check app.js
+git diff --check
+```
+
+Python tests cover configuration, authentication behavior, parameterized filters, sample modes, join fan-out and related-record handling. JavaScript tests cover cache keys, pending request reuse, expiry, failure eviction and Refresh invalidation. These tests do not replace actual AWC checks.
+
+Before a demo, check desktop/mobile layouts, navigation collapse, data-source selection, chart presentation switches, sorting/pagination and selected-record details. Recent successful requests are cached in browser memory for up to 60 seconds, with a maximum of 40 entries. Refresh invalidates the selected workflow/source's cached lists and details. No cache is written to localStorage.
+
+Static HTML/JS/CSS updates need a browser refresh. Python, dependencies and environment changes need a backend restart. Do not run newer static assets against an old backend when API contracts or initial HTML rendering changed. Keep a known-good code revision and use normal reviewed Git changes for rollout; do not force-push over others' work.
+
+| Symptom | Investigate |
+| --- | --- |
+| 400 or invalid source | Use `trino`/`sample`; ensure matching frontend/backend revisions and no unresolved HTML placeholders |
+| 503 on live, sample works | AWC access key/JWT, console origin, Trino hostname, TLS, table policies and server logs |
+| One chart or detail section unavailable | Check `analytics_errors`/`section_errors`, queried columns and related-table permissions |
+| Unexpected totals | Clear filters; check ingestion, joins, repeated fact rows and dashboard dataset grain |
+| Old values after menu return | Inspect fetch time and use Refresh; do not mistake a cached snapshot for current ingestion state |
+| Port already in use | Select a free `PORT`; do not terminate another app's process |
+
+Keep logs and screenshots free of sensitive records and credentials. The current server lacks per-user authentication, authorization and production deployment hardening. Keep it on localhost; an external deployment requires an appropriate security design, TLS termination, permission isolation, secret management and privacy review. Attribution is visible branding, not DRM; the repository's existing [Apache License 2.0](../../LICENSE) remains unchanged.

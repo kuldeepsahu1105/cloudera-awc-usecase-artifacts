@@ -2,6 +2,8 @@
 
 An end-to-end analytics pipeline on **Cloudera Anywhere Cloud (AWC)** that turns raw bank branch and call-center data into governed tables, scheduled summaries, BI dashboards and AI-assisted insights.
 
+The [Banking Analytics web app](axon-banking-workbench/README.md) is **created by Partner SE Team - Kuldeep Sahu and CoE Team**. Its [setup and extension guide](axon-banking-workbench/docs/SETUP_AND_EXTENDING.md) covers offline/live startup, integrations, API contracts and adding datasets or visualizations.
+
 Every Cloudera service runs as its own AWC experience. All data stays in one place, either **Amazon S3** or **Cloudera Object Store (COS, Ozone-based)**, and all metadata stays in one place, the **AWS Glue Data Catalog**.
 
 For the hosted, searchable walkthrough, open the [Bank Branch Analytics user guide](https://kuldeepsahu1105.github.io/cloudera-awc-usecase-artifacts/user-guide.html#step-generator) ([source](user-guide.html)).
