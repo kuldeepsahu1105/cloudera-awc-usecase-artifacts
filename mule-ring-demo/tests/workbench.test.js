@@ -688,6 +688,41 @@ test("CSA API connectivity is distinct from detection-job readiness", async () =
   assert.match(invalid.detail, /response is invalid/);
 });
 
+test("Agent Studio registry connectivity does not claim case-agent readiness", async () => {
+  const env = {
+    AWC_AUTH_MODE: "jwt",
+    AWC_JWT: "test-token",
+    AGENT_STUDIO_REGISTRY_URL: "https://registry.example",
+  };
+  const check = async (overrides = {}, request) => {
+    const config = configFromEnv({ ...env, ...overrides });
+    const services = createServices(config, {}, { request });
+    return (await services.health()).find((service) => service.id === "agent");
+  };
+  const registry = await check({}, async (url, options) => {
+    assert.equal(url, "https://registry.example/api/v1/llm-endpoints");
+    assert.equal(options.token, "test-token");
+    return { items: [] };
+  });
+  assert.equal(registry.state, "connected");
+  assert.match(registry.detail, /Case-agent drafting is not configured or verified/);
+
+  const adapter = await check(
+    { AGENT_DRAFT_URL: "https://adapter.example/draft" },
+    async () => ({ items: [] }),
+  );
+  assert.equal(adapter.state, "configured");
+  assert.match(adapter.detail, /adapter configured but not verified/);
+  const invalid = await check({}, async () => ({}));
+  assert.equal(invalid.state, "blocked");
+  assert.match(invalid.detail, /registry response is invalid/);
+  const denied = await check({}, async () => {
+    throw new AppError(502, "Service returned HTTP 401.");
+  });
+  assert.equal(denied.state, "blocked");
+  assert.match(denied.detail, /HTTP 401/);
+});
+
 test("Trino collects paginated rows, surfaces errors, and refuses token-bearing cross-origin pagination", async () => {
   const config = {
     url: "https://trino.example",

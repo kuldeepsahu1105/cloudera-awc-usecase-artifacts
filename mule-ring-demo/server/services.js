@@ -356,6 +356,40 @@ export function createServices(
               : `CSA project API connected. Detection job check failed: ${job.detail}`;
         return job;
       };
+      const agentStatus = async () => {
+        const { apiUrl, apiToken, url } = config.agent;
+        if (apiUrl) {
+          const registry = await probe(
+            "agent",
+            "Agent Studio",
+            true,
+            async () => {
+              const result = await request(`${apiUrl}/api/v1/llm-endpoints`, {
+                token: apiToken || (await auth.getToken()),
+              });
+              if (!Array.isArray(result.items))
+                throw new AppError(502, "Agent Studio model registry response is invalid.");
+            },
+          );
+          if (registry.state !== "verified") return registry;
+          return status(
+            "agent",
+            "Agent Studio",
+            url ? "configured" : "connected",
+            url
+              ? "Model registry connected. Case-agent adapter configured but not verified by a successful draft."
+              : "Model registry connected. Case-agent drafting is not configured or verified.",
+          );
+        }
+        return status(
+          "agent",
+          "Agent Studio",
+          url ? "configured" : "unconfigured",
+          url
+            ? "Invocation endpoint configured; only a successful case draft verifies inference."
+            : "Set a model registry URL and verified invocation adapter. No local or template AI fallback.",
+        );
+      };
       return Promise.all([
         status(
           "streams",
@@ -402,14 +436,7 @@ export function createServices(
             ? "Core bounded-cycle enrichment runs through an authorized local stand-in. Its limitations are included in every case draft."
             : "Native engine query adapter selected. Only successful graph enrichment verifies its query path; errors never fall back to dummy.",
         ),
-        status(
-          "agent",
-          "Agent Studio",
-          config.agent.url ? "configured" : "unconfigured",
-          config.agent.url
-            ? "Invocation endpoint configured; only a successful case draft verifies inference."
-            : "Set a verified invocation adapter. No local or template AI fallback.",
-        ),
+        agentStatus(),
       ]);
     },
   };

@@ -1130,7 +1130,9 @@ function App() {
                         <span
                           className={`badge ${["verified", "connected"].includes(service.state) ? "green" : service.state === "dummy" ? "amber" : ""}`}
                         >
-                          {service.state}
+                          {service.id === "agent" && service.state === "connected"
+                            ? "registry connected"
+                            : service.state}
                         </span>
                       </div>
                     );

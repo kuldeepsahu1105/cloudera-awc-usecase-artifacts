@@ -62,7 +62,7 @@ Observations on December 30, 2026 are a snapshot, not continuing availability:
 | Streaming Analytics | Authenticated project API connected; Kafka/Iceberg connector registrations verified | Submit the two use-case jobs; validate runtime dependencies, checkpoints and actual output |
 | Harmony Catalog | Existing INTERNAL `harmonycatalog` reused; native management/config/loadTable/updateTable and app metadata check passed | End-to-end streaming ingestion; retain planned lineage labels until observed |
 | AI Gateway and Inference | `axon-model-endpoint` and `maui-bedrock` report running; an authenticated synthetic prompt to `axon-model-endpoint` returned a model response and invocation ID | Confirm the intended model is approved for the data |
-| Agent Studio | A user-scoped `axon-mule-caii` model entry was registered; its connection test fails authentication; no case agent is deployed | Configure durable, approved model authentication; deploy the case agent and verify native invocation/response mapping |
+| Agent Studio | Authenticated model registry API connected; a user-scoped `axon-mule-caii` entry was registered, but its model connection test fails authentication; no case agent is deployed | Configure durable, approved model authentication; deploy the case agent and verify native invocation/response mapping |
 | PuppyGraph | User identifies AWC Marketplace option; not installed here | Marketplace deployment and graph mapping; dummy is selected until then |
 
 Only the dedicated schema/table/views and their metadata were provisioned;
@@ -83,7 +83,7 @@ disguise those gaps.
 | Harmony / Trino | Reuse an INTERNAL warehouse; run rendered DDL in Lakehouse SQL UI | `HARMONY_*`, `TRINO_*`; native REST discovery/governance example, section 4 | Namespace/table/views and real metadata load; later, streamed rows |
 | CSA | Use Streaming SQL Console to register dependencies and submit two jobs | `STREAMING_API_URL` checks project API; render SQL from `.env`; use the deployment's documented job-submission API if automating | API connected separately; both jobs RUNNING, checkpoints and actual sink/output records for full acceptance |
 | PuppyGraph | Install Marketplace engine; map vertices/edges in Schema Builder | Explicit `GRAPH_PROVIDER` and native WSS settings, section 6 | Native query ID and evidence-supported cycles; dummy remains labeled otherwise |
-| Agent Studio | Register approved model, create/deploy agent, use generated invocation example | Inject verified adapter URL/token only after native contract is tested | Real narrative, runtime model ID and invocation ID |
+| Agent Studio | Find model-registry origin in `/config/config.js`; register approved model, create/deploy agent, use generated invocation example | `AGENT_STUDIO_REGISTRY_URL` checks the registry; inject verified adapter URL/token only after native contract is tested | Registry connected separately; real narrative, runtime model ID and invocation ID for case drafting |
 | Web app | Build/start locally or run the Docker image | `.env`, secret manager or orchestrator injection; no startup prompts | HTTP UI/API, isolated modes, timestamped checks and pending human-review case |
 
 The SQL renderer **does not deploy engines or submit jobs**. A configured URL is
@@ -177,6 +177,7 @@ by Git and excluded from the Docker build.
 | `GRAPH_PROVIDER` | Explicit `dummy` or `puppygraph`; never changes automatically on failure |
 | `PUPPYGRAPH_GREMLIN_URL`, `PUPPYGRAPH_USERNAME`, `PUPPYGRAPH_PASSWORD` | Native Gremlin WSS client credentials |
 | `PUPPYGRAPH_ADAPTER_URL`, `PUPPYGRAPH_TOKEN` | Optional gateway alternative to native Gremlin |
+| `AGENT_STUDIO_REGISTRY_URL`, `AGENT_STUDIO_REGISTRY_TOKEN` | Agent Studio model-registry origin for authenticated connectivity; optional distinct bearer token |
 | `AGENT_DRAFT_URL`, `AGENT_TOKEN` | Deployment-specific case-agent adapter; optional distinct bearer token |
 
 Set all nonsecret endpoint values from your environment. Observed coedemoga values:
@@ -191,6 +192,7 @@ Set all nonsecret endpoint values from your environment. Observed coedemoga valu
 | Harmony REST | `https://coedemoga-cle-harmony-catalog-api.coedemoga-cle-cluster.coedemoga.clouderapartners.click/api/catalog` |
 | Harmony API docs | `https://coedemoga-cle-harmony-catalog-api.coedemoga-cle-cluster.coedemoga.clouderapartners.click/docs` |
 | Agent Studio | `https://studio.coedemoga-cas-cluster.coedemoga.clouderapartners.click/` |
+| Agent Studio model registry | `https://llm-endpoints.coedemoga-cas-cluster.coedemoga.clouderapartners.click` |
 | AI Gateway and Inference | `https://coedemoga-caii-2-caii.coedemoga-caii2-cluster.coedemoga.clouderapartners.click` |
 
 These are not public unauthenticated APIs. Replace with your own environment
@@ -724,8 +726,13 @@ described in section 2. Do not copy tokens or secrets into documentation.
 
 The deployed UI's `/config/config.js` identifies the actual factory, registry
 and LLM endpoint-management origins; those are not automatically agent invocation
-URLs. Deploy and
-configure a real agent before enabling drafting:
+URLs. Set `AGENT_STUDIO_REGISTRY_URL` to the LLM endpoint-management origin
+(without `/api/v1/llm-endpoints`) and restart the app. It sends an authenticated
+`GET /api/v1/llm-endpoints` and validates the `items` array; set
+`AGENT_STUDIO_REGISTRY_TOKEN` only if a distinct bearer is required.
+**Registry connected** confirms only that API access works. It does not confirm
+model authentication, an agent deployment, or case-drafting readiness.
+Deploy and configure a real agent before enabling drafting:
 
 1. Select an approved existing model/runtime and verify its data-handling rules;
    the Bedrock gateway is external and must not receive banking evidence without

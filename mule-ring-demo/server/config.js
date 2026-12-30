@@ -131,7 +131,12 @@ export function configFromEnv(env = process.env) {
       url: url(env.HARMONY_URL),
       warehouse: env.HARMONY_WAREHOUSE || "axon",
     },
-    agent: { url: url(env.AGENT_DRAFT_URL), token: env.AGENT_TOKEN || "" },
+    agent: {
+      apiUrl: url(env.AGENT_STUDIO_REGISTRY_URL),
+      apiToken: env.AGENT_STUDIO_REGISTRY_TOKEN || "",
+      url: url(env.AGENT_DRAFT_URL),
+      token: env.AGENT_TOKEN || "",
+    },
     graph: {
       provider: env.GRAPH_PROVIDER || "dummy",
       url: url(env.PUPPYGRAPH_ADAPTER_URL),
