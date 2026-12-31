@@ -46,12 +46,16 @@ test("separates source, workflow, filters, sorting, pages and detail IDs", async
   assert.equal(calls, 8);
 });
 
-test("reuses a successful snapshot after a long interval and retains its fetch time", async () => {
+test("tracks the 30-minute activation threshold without expiring cached snapshots on a timer", async () => {
   let calls = 0;
   const c = client(async () => { calls++; return response(); });
   const params = {source: "trino", workflow: "service"};
   const first = await c.get("/api/workflow", params);
-  c.advance(24 * 60 * 60 * 1000);
+  const isStale = vm.runInContext("isStale", c.context);
+  c.advance(30 * 60 * 1000 - 1);
+  assert.equal(isStale(first.fetchedAt), false);
+  c.advance(1);
+  assert.equal(isStale(first.fetchedAt), true);
   const reused = await c.get("/api/workflow", params);
   assert.equal(calls, 1);
   assert.equal(reused.fetchedAt, first.fetchedAt);
@@ -192,4 +196,73 @@ test("alternate visuals preserve counts, time spacing and accessible text", () =
   assert.equal(bubbles.length, 2);
   assert.ok(parseFloat(bubbles[0].style.width) > parseFloat(bubbles[1].style.width));
   assert.ok(bubbles.every((item) => item.attributes["aria-hidden"] === "true"));
+});
+
+test("stale activation keeps the current snapshot visible and reports refresh failure", async () => {
+  const snapshot = {source: "sample", fetchedAt: 1_000, rows: [{}], page_size: 25, total: 1};
+  const elements = Object.fromEntries(["refresh", "previous", "next", "source", "records", "detail",
+    "record-count", "page-label", "total-count", "chart", "secondary-chart", "trend-chart", "heatmap-chart"]
+    .map((id) => [id, {disabled: false, textContent: "", className: "", replaceChildren() { this.cleared = true; }}]));
+  let rejectFetch;
+  let invalidated = 0;
+  const notices = [];
+  const context = vm.createContext({
+    state: {listVersion: 0, detailVersion: 0, workflow: "service", source: "sample", page: 0,
+      sort: "date", direction: "desc", filters: {}, data: snapshot, dataKey: "key", selected: snapshot.rows[0]},
+    requestCache: new Map([["key", {value: snapshot}]]),
+    cacheKey: () => "key",
+    isStale: () => true,
+    invalidateWorkflowCache: () => { invalidated++; },
+    getJSON: () => new Promise((resolve, reject) => { rejectFetch = reject; }),
+    $: (id) => elements[id],
+    notice: (message, error) => notices.push({message, error}),
+    text: (value) => String(value),
+    el: () => ({}),
+    Date,
+  });
+  const source = readFileSync(`${__dirname}/app.js`, "utf8");
+  vm.runInContext(source.slice(source.indexOf("async function load({activate"),
+    source.indexOf("function updateSourceButtons()")), context);
+  const pending = context.load({activate: true});
+  assert.equal(invalidated, 1);
+  assert.equal(elements.records.cleared, undefined);
+  assert.equal(context.state.data, snapshot);
+  assert.match(notices[0].message, /showing the previous snapshot/);
+  rejectFetch(new Error("network down"));
+  await pending;
+  assert.equal(context.state.data, snapshot);
+  assert.match(notices.at(-1).message, /Refresh failed.*network down.*may be outdated/);
+  assert.equal(notices.at(-1).error, true);
+  assert.equal(elements.refresh.disabled, false);
+});
+
+test("returning to the browser refreshes only stale, idle views", () => {
+  let listener;
+  let workflowLoads = 0;
+  let statusLoads = 0;
+  const document = {hidden: false, addEventListener: (_, callback) => { listener = callback; }};
+  const state = {view: "workflow", data: {fetchedAt: 1}, awcFetchedAt: 1};
+  const buttons = {refresh: {disabled: false}, "awc-refresh": {disabled: false}};
+  const context = vm.createContext({document, state, $: (id) => buttons[id],
+    isStale: (time) => time === 1,
+    load: () => { workflowLoads++; },
+    loadAWC: () => { statusLoads++; }});
+  const source = readFileSync(`${__dirname}/app.js`, "utf8");
+  vm.runInContext(source.slice(source.indexOf('document.addEventListener("visibilitychange"'),
+    source.indexOf('for (const id of ["share-view"')), context);
+  listener();
+  assert.equal(workflowLoads, 1);
+  buttons.refresh.disabled = true;
+  listener();
+  assert.equal(workflowLoads, 1);
+  state.view = "awc";
+  listener();
+  assert.equal(statusLoads, 1);
+  document.hidden = true;
+  listener();
+  assert.equal(statusLoads, 1);
+  document.hidden = false;
+  state.awcFetchedAt = 2;
+  listener();
+  assert.equal(statusLoads, 1);
 });

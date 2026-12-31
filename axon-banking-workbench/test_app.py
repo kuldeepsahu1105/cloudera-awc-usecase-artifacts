@@ -25,6 +25,11 @@ class AWCStatusTests(unittest.TestCase):
                          "ranger"}.issubset({row["id"] for row in data["services"]}))
         self.assertEqual({row["status"] for row in data["services"]}, {"Not checked by app"})
         self.assertEqual({row["id"] for row in data["services"]}, {service[0] for service in awc_status.SERVICES})
+        self.assertTrue(all(row["action"] for row in data["services"]))
+        rows = {row["id"]: row for row in data["services"]}
+        self.assertIn("AWC_STATUS_DATAFLOW_URL", rows["dataflow"]["action"])
+        self.assertIn("No separate check", rows["generator"]["action"])
+        self.assertNotIn("select Live Trino", rows["generator"]["action"])
         url_check.assert_not_called()
         trino_check.assert_not_called()
         with self.assertRaises(ValueError):
@@ -40,6 +45,23 @@ class AWCStatusTests(unittest.TestCase):
         self.assertTrue(all(row["endpoint_url"] is None for row in unprobed))
         self.assertEqual(url_check.call_count, 10)
         trino_check.assert_called_once()
+
+    def test_action_guidance_matches_check_scope_without_exposing_credentials(self):
+        service = next(item for item in awc_status.SERVICES if item[0] == "dataflow")
+        lakehouse = next(item for item in awc_status.SERVICES if item[0] == "lakehouse")
+        env = {"AWC_STATUS_DATAFLOW_URL": "https://flow.example/health",
+               "AWC_STATUS_DATAFLOW_TOKEN": "private-token"}
+        with patch.dict(os.environ, env, clear=True):
+            blocked = awc_status._result(service, "Blocked", "Failed")
+            reachable = awc_status._result(service, "Reachable", "HTTP only")
+            verified = awc_status._result(lakehouse, "Verified", "Read succeeded")
+        self.assertIn("AWC_STATUS_DATAFLOW_URL", blocked["action"])
+        self.assertIn("AWC_STATUS_DATAFLOW_TOKEN", blocked["action"])
+        self.assertIn("restart", blocked["action"].lower())
+        self.assertNotIn("private-token", json.dumps(blocked))
+        self.assertIn("flow", reachable["action"])
+        self.assertNotIn("AWC_STATUS_DATAFLOW_URL", reachable["action"])
+        self.assertIn("one customer-table read", verified["action"])
 
     def test_links_expose_only_safe_configured_https_origins(self):
         env = {

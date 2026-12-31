@@ -14,9 +14,10 @@ const columns = {
   campaigns: [{key: "name", title: "Campaign", field: "campaignname"}, {key: "channel", title: "Channel", field: "channel"}, {key: "season", title: "Season", field: "seasonname"}, {key: "budget", title: "Budget", field: "budget"}, {key: "status", title: "Status", field: "status"}, {key: "date", title: "Start date", field: "startdate"}],
   operations: [{key: "branch", title: "Branch", value: (r) => branchLabel(r)}, {key: "customers", title: "Customers served", field: "customers_served"}, {key: "transactions", title: "Transactions processed", field: "transactions_processed"}, {key: "staff", title: "Staff", field: "staff_count"}, {key: "date", title: "Date", field: "operation_date"}],
 };
-const state = {workflow: "service", view: "workflow", source: document.body.dataset.defaultSource, data: null, selected: null, filters: {}, page: 0, sort: "date", direction: "desc", listVersion: 0, detailVersion: 0, awcVersion: 0};
+const state = {workflow: "service", view: "workflow", source: document.body.dataset.defaultSource, data: null, dataKey: null, selected: null, filters: {}, page: 0, sort: "date", direction: "desc", listVersion: 0, detailVersion: 0, awcVersion: 0, awcFetchedAt: null};
 const requestCache = new Map();
 const CACHE_LIMIT = 40;
+const REFRESH_AGE = 30 * 60 * 1000;
 const $ = (id) => document.getElementById(id);
 const text = (value, fallback = "Not available") => value === null || value === undefined || value === "" ? fallback : String(value);
 const branchLabel = (row) => row.branch_name ? `${row.branch_name} · ID ${text(row.branch_id)}` : `Branch ID ${text(row.branch_id)}`;
@@ -49,10 +50,16 @@ const notice = (message, error = false) => {
   $("notice").lastElementChild.textContent = message;
 };
 
-async function getJSON(path, params) {
+function cacheKey(path, params) {
   const query = new URLSearchParams(params);
   query.sort();
-  const key = `${path}?${query}`;
+  return `${path}?${query}`;
+}
+
+const isStale = (fetchedAt) => Date.now() - fetchedAt >= REFRESH_AGE;
+
+async function getJSON(path, params) {
+  const key = cacheKey(path, params);
   const cached = requestCache.get(key);
   if (cached) {
     requestCache.delete(key);
@@ -69,10 +76,11 @@ async function getJSON(path, params) {
       if (!response.ok) throw new Error(payload.error || "Unable to load data.");
       const fetchedAt = Date.now();
       entry.pending = false;
+      entry.value = {...payload, fetchedAt};
       if (Object.keys(payload.analytics_errors || {}).length || Object.keys(payload.section_errors || {}).length) {
         if (requestCache.get(key) === entry) requestCache.delete(key);
       }
-      return {...payload, fetchedAt};
+      return entry.value;
     } catch (error) {
       if (requestCache.get(key) === entry) requestCache.delete(key);
       throw error;
@@ -458,7 +466,10 @@ function switchWorkflow(workflow, search = "") {
     showAWC();
     return;
   }
-  if (workflow === state.workflow && !search && state.data && state.view === "workflow") return;
+  if (workflow === state.workflow && !search && state.data && state.view === "workflow") {
+    if (isStale(state.data.fetchedAt) && !$("refresh").disabled) load({activate: true});
+    return;
+  }
   const returning = state.view === "awc" && workflow === state.workflow && !search;
   state.view = "workflow";
   ++state.awcVersion;
@@ -471,7 +482,7 @@ function switchWorkflow(workflow, search = "") {
     $("page-title").textContent = config.title;
     $("page-description").textContent = config.description;
     selectNav(workflow);
-    load();
+    load({activate: true});
     return;
   }
   state.workflow = workflow;
@@ -496,7 +507,7 @@ function switchWorkflow(workflow, search = "") {
   $("branch-filter").hidden = !config.branch;
   $("status-filter").hidden = !config.status;
   selectNav(workflow);
-  load();
+  load({activate: true});
 }
 
 function selectNav(workflow) {
@@ -540,7 +551,7 @@ function configuredLink(url, label) {
   }
 }
 
-async function loadAWC() {
+async function loadAWC({preserve = false} = {}) {
   const version = ++state.awcVersion;
   const source = state.source || "trino";
   const refresh = $("awc-refresh");
@@ -548,12 +559,13 @@ async function loadAWC() {
   $("awc-notice").textContent = source === "sample"
     ? "Sample mode: live service checks are disabled."
     : "Checking configured services. This does not verify the entire pipeline.";
-  $("awc-services").replaceChildren(el("p", "awc-loading", "Loading service status…"));
+  if (!preserve) $("awc-services").replaceChildren(el("p", "awc-loading", "Loading service status…"));
   try {
     const response = await fetch(`/api/awc-status?${new URLSearchParams({source})}`, {cache: "no-store"});
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || "Unable to check services.");
     if (version !== state.awcVersion || state.view !== "awc" || source !== state.source) return;
+    state.awcFetchedAt = Date.now();
     $("awc-notice").textContent = source === "sample"
       ? "Sample mode: live service checks are disabled. Switch to Live Trino to check configured services."
       : "Status reflects only the check described for each service. Refresh to check again.";
@@ -570,12 +582,14 @@ async function loadAWC() {
       top.append(title, badge);
       const metadata = el("p", "awc-asset", `Repository assets: ${service.asset}`);
       const detail = el("p", "awc-detail", service.detail);
+      const action = el("p", "awc-action");
+      action.append(el("strong", "", "What you can do: "), document.createTextNode(service.action));
       if (service.checked_at) {
         const time = el("time", "awc-time", `Checked ${new Date(service.checked_at).toLocaleString()}`);
         time.dateTime = service.checked_at;
-        row.append(top, el("p", "awc-role", service.role), metadata, detail, time);
+        row.append(top, el("p", "awc-role", service.role), metadata, detail, action, time);
       } else {
-        row.append(top, el("p", "awc-role", service.role), metadata, detail);
+        row.append(top, el("p", "awc-role", service.role), metadata, detail, action);
       }
       const link = configuredLink(service.endpoint_url, "Open configured endpoint host ↗");
       if (link) row.append(link);
@@ -583,50 +597,80 @@ async function loadAWC() {
     }
   } catch (error) {
     if (version !== state.awcVersion || state.view !== "awc") return;
-    $("awc-notice").textContent = `Service checks unavailable: ${text(error.message)}`;
-    $("awc-console").textContent = "Configured console link unavailable. Check the server and retry.";
-    $("awc-services").replaceChildren();
+    $("awc-notice").textContent = `Service checks unavailable: ${text(error.message)}${preserve ? " Previous results remain visible and may be outdated." : ""}`;
+    if (!preserve) {
+      $("awc-console").textContent = "Configured console link unavailable. Check the server and retry.";
+      $("awc-services").replaceChildren();
+    }
   } finally {
     if (version === state.awcVersion) refresh.disabled = false;
   }
 }
 
-async function load() {
+async function load({activate = false} = {}) {
   const version = ++state.listVersion;
   ++state.detailVersion;
+  const params = {workflow: state.workflow, page: state.page, sort: state.sort, direction: state.direction, ...state.filters};
+  if (state.source) params.source = state.source;
+  const key = cacheKey("/api/workflow", params);
+  const snapshot = activate ? requestCache.get(key)?.value || (state.dataKey === key ? state.data : null) : null;
+  const refreshingSnapshot = snapshot && isStale(snapshot.fetchedAt);
+  if (refreshingSnapshot) {
+    invalidateWorkflowCache();
+    if (state.dataKey !== key || !state.data) {
+      state.data = snapshot;
+      state.dataKey = key;
+      state.selected = null;
+      renderChart(snapshot);
+      renderList();
+    }
+  }
   $("refresh").disabled = true;
   $("previous").disabled = true;
   $("next").disabled = true;
-  notice("Loading matching records from the selected source…");
+  notice(refreshingSnapshot
+    ? `Refreshing data; showing the previous snapshot from ${new Date(snapshot.fetchedAt).toLocaleString()}.`
+    : "Loading matching records from the selected source…");
   $("source").className = "source";
-  $("source").textContent = state.source === "sample" ? "●  Loading sample data" : "●  Connecting to Trino";
-  state.data = null;
-  state.selected = null;
-  $("records").replaceChildren(el("p", "empty", "Loading records…"));
-  $("detail").replaceChildren(el("p", "empty", "Loading record details…"));
-  $("record-count").textContent = "Loading";
-  $("page-label").textContent = "";
-  $("total-count").textContent = "Loading…";
-  for (const id of ["chart", "secondary-chart", "trend-chart", "heatmap-chart"]) $(id).replaceChildren(el("p", "chart-empty", "Loading summary…"));
+  $("source").textContent = refreshingSnapshot ? "●  Refreshing snapshot" : state.source === "sample" ? "●  Loading sample data" : "●  Connecting to Trino";
+  if (!refreshingSnapshot) {
+    state.data = null;
+    state.dataKey = null;
+    state.selected = null;
+    $("records").replaceChildren(el("p", "empty", "Loading records…"));
+    $("detail").replaceChildren(el("p", "empty", "Loading record details…"));
+    $("record-count").textContent = "Loading";
+    $("page-label").textContent = "";
+    $("total-count").textContent = "Loading…";
+    for (const id of ["chart", "secondary-chart", "trend-chart", "heatmap-chart"]) $(id).replaceChildren(el("p", "chart-empty", "Loading summary…"));
+  }
   try {
-    const params = {workflow: state.workflow, page: state.page, sort: state.sort, direction: state.direction, ...state.filters};
-    if (state.source) params.source = state.source;
     const data = await getJSON("/api/workflow", params);
     if (version !== state.listVersion) return;
     state.source = data.source;
     updateSourceButtons();
     state.data = data;
+    state.dataKey = key;
     state.selected = null;
     $("source").className = `source ${data.source === "sample" ? "sample" : data.reused ? "snapshot" : "connected"}`;
     $("source").textContent = data.source === "sample" ? "●  Sample demo" : data.reused ? "●  Live snapshot · Trino" : "●  Connected · Live Trino";
     const sourceNotice = data.source === "sample" ? "Sample mode · Illustrative records, not data from your AWC environment." : "Read-only Trino data · Filters apply to this workspace, not the CDV dashboard.";
-    const freshness = ` Last synced (app fetch): ${new Date(data.fetchedAt).toLocaleString()}. Snapshot retained until refresh, page reload or cache eviction; Refresh data fetches again.`;
+    const freshness = ` Last synced (app fetch): ${new Date(data.fetchedAt).toLocaleString()}. Snapshots 30 minutes old refresh when you return to a tab; Refresh data fetches again now.`;
     notice((state.filters.customer_id ? `${sourceNotice} Showing customer ID ${state.filters.customer_id}; clear filters to see all customers.` : sourceNotice) + freshness);
     renderChart(data);
     renderList();
   } catch (error) {
     if (version !== state.listVersion) return;
+    if (refreshingSnapshot) {
+      $("source").className = "source disconnected";
+      $("source").textContent = "●  Refresh failed · snapshot";
+      notice(`Refresh failed: ${text(error.message)}. Showing the previous snapshot from ${new Date(snapshot.fetchedAt).toLocaleString()}; it may be outdated.`, true);
+      $("previous").disabled = state.page === 0;
+      $("next").disabled = (state.page + 1) * snapshot.page_size >= snapshot.total || state.page >= 400;
+      return;
+    }
     state.data = null;
+    state.dataKey = null;
     state.selected = null;
     $("source").className = "source disconnected";
     $("source").textContent = "●  Data unavailable";
@@ -681,6 +725,14 @@ $("refresh").addEventListener("click", () => {
   load();
 });
 $("awc-refresh").addEventListener("click", loadAWC);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  if (state.view === "awc") {
+    if (state.awcFetchedAt !== null && isStale(state.awcFetchedAt) && !$("awc-refresh").disabled) loadAWC({preserve: true});
+  } else if (state.data && isStale(state.data.fetchedAt) && !$("refresh").disabled) {
+    load({activate: true});
+  }
+});
 for (const id of ["share-view", "category-view", "activity-view", "comparison-view"]) {
   $(id).addEventListener("change", () => { if (state.data) renderChart(state.data); });
 }

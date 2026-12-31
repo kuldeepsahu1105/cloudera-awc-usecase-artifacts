@@ -34,12 +34,50 @@ SERVICES = (
     ("iam", "AWS IAM (external)", "Controls the AWS identities and permissions used for storage and catalog access.", "README.md, CDE/", None),
 )
 
+SERVICE_ACTIONS = {
+    "dataflow": "Confirm the approved flow is running and generated records reach the intended storage prefix.",
+    "storage": "Check the target bucket or COS prefix, its access policy and whether expected files are arriving.",
+    "glue": "Check the intended catalog, database, tables and partitions, and the Lakehouse identity's metadata access.",
+    "lakehouse": "Run the five workflows and related-record queries as the configured user; one customer-table read does not check every table.",
+    "explorer": "Confirm the authorized user can open Data Explorer and run the intended read-only SQL.",
+    "engineering": "If using the optional summary, verify the Spark job, its permissions and its output.",
+    "orchestrator": "If using scheduling, verify the DAG and an authorized invocation of the Spark job.",
+    "visualization": "If using the separate dashboard, verify its Trino connection, dataset permissions and dashboard.",
+    "registry": "If using the optional AI Visual, confirm the intended model is registered and accessible to the deployment.",
+    "inference": "If using the optional AI Visual, verify the model deployment and an authorized request from Data Visualization.",
+    "ranger": "Ask the platform administrator to review applicable Trino and other service policies, including any denies.",
+    "generator": "If using the blueprint generator, start it and confirm DataFlow can reach its configured endpoints.",
+    "app": "For a live view, configure the local server's Trino connection and authentication, then select Live Trino.",
+    "identity": "Confirm the configured access-key exchange or direct JWT works for the Trino identity; protect credentials.",
+    "iam": "Ask the AWS administrator to check the relevant storage and Glue permissions for the service identities.",
+}
 
-def _result(service, status, detail, checked_at=None):
+
+def _action(service, status, sample):
+    service_id, _, _, _, setting = service
+    verify = SERVICE_ACTIONS[service_id]
+    if sample:
+        if service_id == "lakehouse":
+            return f"To check live services, configure Live Trino, select it and refresh connections. {verify}"
+        if setting:
+            return (f"To check this endpoint, configure {setting} if needed, restart the server, select Live Trino "
+                    f"and refresh connections. {verify}")
+        return f"No separate check is available in this app. {verify}"
+    if service_id == "lakehouse" and status in ("Not configured", "Blocked"):
+        return ("Check TRINO_HOST, TRINO_USER and the selected authentication mode and credentials; "
+                "confirm network, TLS and customer-table read permission, then restart if configuration changed and refresh. " + verify)
+    if setting and status in ("Not configured", "Blocked"):
+        token_setting = setting.removesuffix("_URL") + "_TOKEN"
+        return (f"If a check is needed, configure or review {setting} as an approved HTTPS GET endpoint "
+                f"and optional {token_setting}; check network, TLS and server logs. Restart after configuration changes, then refresh. {verify}")
+    return verify
+
+
+def _result(service, status, detail, checked_at=None, *, sample=False):
     service_id, name, role, asset, _ = service
     return {"id": service_id, "name": name, "role": role, "asset": asset,
             "status": status, "detail": detail, "checked_at": checked_at,
-            "endpoint_url": _service_origin(service)}
+            "endpoint_url": _service_origin(service), "action": _action(service, status, sample)}
 
 
 def _origin(value):
@@ -137,7 +175,7 @@ def _check_lakehouse(service):
 def statuses(source):
     if source == "sample":
         return {"source": source, "console_url": _origin(os.environ.get("AWC_CONSOLE_URL", "")), "services": [
-            _result(service, "Not checked by app", "Sample mode does not check live services.") for service in SERVICES
+            _result(service, "Not checked by app", "Sample mode does not check live services.", sample=True) for service in SERVICES
         ]}
     if source != "trino":
         raise ValueError("Data source must be trino or sample")
