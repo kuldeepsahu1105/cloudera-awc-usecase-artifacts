@@ -6,6 +6,7 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from html.parser import HTMLParser
 from urllib.error import HTTPError
 from unittest.mock import MagicMock, patch
 
@@ -26,6 +27,49 @@ class AWCStatusTests(unittest.TestCase):
         trino_check.assert_not_called()
         with self.assertRaises(ValueError):
             awc_status.statuses("unknown")
+
+    def test_links_expose_only_safe_configured_https_origins(self):
+        env = {
+            "AWC_CONSOLE_URL": "https://console.example/",
+            "AWC_STATUS_DATAFLOW_URL": "https://flow.example/private-path",
+            "AWC_STATUS_DATAFLOW_TOKEN": "private-token",
+            "AWC_STATUS_GLUE_URL": "https://user:secret@glue.example/",
+            "AWC_STATUS_STORAGE_URL": "https://storage.example/?token=secret",
+            "TRINO_HOST": "trino.example",
+            "TRINO_PORT": "8443",
+        }
+        with patch.dict(os.environ, env, clear=True), patch.object(awc_status, "_check_url") as check:
+            data = awc_status.statuses("sample")
+        check.assert_not_called()
+        services = {item["id"]: item for item in data["services"]}
+        self.assertEqual(data["console_url"], "https://console.example")
+        self.assertEqual(services["dataflow"]["endpoint_url"], "https://flow.example")
+        self.assertEqual(services["lakehouse"]["endpoint_url"], "https://trino.example:8443")
+        self.assertIsNone(services["glue"]["endpoint_url"])
+        self.assertIsNone(services["storage"]["endpoint_url"])
+        self.assertNotIn("secret", json.dumps(data))
+        self.assertNotIn("private-path", json.dumps(data))
+        self.assertNotIn("private-token", json.dumps(data))
+        for invalid in ("http://example.test", "https://[bad", "https://bad.example\\@other.test", "https://<placeholder>", "https://test:bad"):
+            self.assertIsNone(awc_status._origin(invalid))
+
+    def test_awc_document_links_point_to_existing_branch_files(self):
+        class Links(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.links = []
+
+            def handle_starttag(self, tag, attrs):
+                if tag == "a":
+                    self.links.append(dict(attrs).get("href", ""))
+
+        parser = Links()
+        parser.feed((app.ROOT / "index.html").read_text())
+        prefix = "https://github.com/kuldeepsahu1105/cloudera-awc-usecase-artifacts/blob/axon-banking-workbench/"
+        docs = [link for link in parser.links if link.startswith(prefix)]
+        self.assertEqual(len(docs), 3)
+        for link in docs:
+            self.assertTrue((app.ROOT.parent / link.removeprefix(prefix)).is_file(), link)
 
     def test_trino_status_requires_configuration_and_a_real_table_query(self):
         service = next(item for item in awc_status.SERVICES if item[0] == "lakehouse")

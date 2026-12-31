@@ -4,7 +4,7 @@
 
 A read-only, local web app for exploring Project Axon banking data alongside Cloudera Data Visualization (CDV). It provides branch service, customer, transaction, campaign and branch operations workflows, with charts, search, filters, sortable and selectable tables, pagination and related-record details. It does not write to the source tables or change CDV filters.
 
-The **AWC services** navigation item lists the blueprint services, roles, repository assets and connection checks. A successful authenticated Trino customer-table read is labeled **Verified**; optional endpoint responses mean only **Reachable**, not that a workload or integration succeeded. Sample mode never checks live services. See the [service checks and permissions guide](docs/SETUP_AND_EXTENDING.md#awc-service-status-and-authorization).
+The **AWC services** navigation item shows the banking architecture, setup steps, documentation, configured endpoint links and service checks. A successful authenticated Trino customer-table read is labeled **Verified**; optional endpoint responses mean only **Reachable**, not that a workload or integration succeeded. Sample mode never checks live services. See the [service checks and permissions guide](docs/SETUP_AND_EXTENDING.md#awc-service-status-and-authorization).
 
 For a complete checkout-to-demo walkthrough, API reference, data onboarding and table/visual extension instructions, see the [Setup and integration guide](docs/SETUP_AND_EXTENDING.md). The [repository pipeline guide](../README.md) and [searchable user guide](../user-guide.html) describe the upstream AWC experiences and assets included in this checkout.
 

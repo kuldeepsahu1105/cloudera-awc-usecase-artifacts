@@ -34,7 +34,34 @@ SERVICES = (
 def _result(service, status, detail, checked_at=None):
     service_id, name, role, asset, _ = service
     return {"id": service_id, "name": name, "role": role, "asset": asset,
-            "status": status, "detail": detail, "checked_at": checked_at}
+            "status": status, "detail": detail, "checked_at": checked_at,
+            "endpoint_url": _service_origin(service)}
+
+
+def _origin(value):
+    """Expose only a configured HTTPS origin, never paths, queries or credentials."""
+    if not value or any(char.isspace() or char in "\\%<>\"'{}|^`" for char in value):
+        return None
+    try:
+        parsed = urlsplit(value)
+        if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+                or parsed.query or parsed.fragment):
+            return None
+        if parsed.port is not None and not 1 <= parsed.port <= 65535:
+            return None
+    except ValueError:
+        return None
+    return f"https://{parsed.netloc}"
+
+
+def _service_origin(service):
+    if service[0] != "lakehouse":
+        return _origin(os.environ.get(service[4], ""))
+    host = os.environ.get("TRINO_HOST", "")
+    port = os.environ.get("TRINO_PORT", "443")
+    if not host or any(char in host for char in "/?#@") or not port.isascii() or not port.isdigit():
+        return None
+    return _origin(f"https://{host}:{port}")
 
 
 def _timestamp():
@@ -103,7 +130,7 @@ def _check_lakehouse(service):
 
 def statuses(source):
     if source == "sample":
-        return {"source": source, "services": [
+        return {"source": source, "console_url": _origin(os.environ.get("AWC_CONSOLE_URL", "")), "services": [
             _result(service, "Not checked by app", "Sample mode does not check live services.") for service in SERVICES
         ]}
     if source != "trino":
@@ -112,4 +139,4 @@ def statuses(source):
         futures = [pool.submit(_check_lakehouse if service[0] == "lakehouse" else _check_url, service)
                    for service in SERVICES]
         results = [future.result() for future in futures]
-    return {"source": source, "services": results}
+    return {"source": source, "console_url": _origin(os.environ.get("AWC_CONSOLE_URL", "")), "services": results}

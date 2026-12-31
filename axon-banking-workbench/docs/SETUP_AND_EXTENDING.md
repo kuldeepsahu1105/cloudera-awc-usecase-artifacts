@@ -123,7 +123,9 @@ Use protected environment injection instead of `.env` when available. Never embe
 
 ## AWC service status and authorization
 
-The **AWC services** navigation item inventories DataFlow, storage, Glue, Lakehouse Engine, Data Explorer, Data Engineering, Workflow Orchestrator, Data Visualization, AI Registry, AI Inference and Ranger. S3 and AWS Glue are external AWS services; COS/Ozone is an alternative object store. The app displays their blueprint role and repository asset; inclusion does **not** mean your environment deployed them or that this app invokes them.
+The **AWC services** navigation item shows the blueprint and app architecture, setup summaries and links to the full guides. It inventories DataFlow, storage, Glue, Lakehouse Engine, Data Explorer, Data Engineering, Workflow Orchestrator, Data Visualization, AI Registry, AI Inference and Ranger. S3 and AWS Glue are external AWS services; COS/Ozone is an alternative object store. The app displays their blueprint role and repository asset; inclusion does **not** mean your environment deployed them or that this app invokes them.
+
+The page links to the configured AWC console origin and configured HTTPS service endpoint origins; it never invents links for missing configuration or exposes URL paths, queries, credentials or bearer tokens. Endpoint origins may not be service console pages. Links are available in Sample mode as configured addresses, not as evidence of live connectivity. Only share the local app with people authorized to see those hostnames.
 
 Select **Live Trino** and open the tab or select **Refresh connections**:
 

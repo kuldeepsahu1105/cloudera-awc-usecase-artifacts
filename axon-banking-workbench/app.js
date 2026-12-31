@@ -485,6 +485,21 @@ function showAWC() {
   loadAWC();
 }
 
+function configuredLink(url, label) {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.search || parsed.hash || parsed.pathname !== "/") return null;
+    const link = el("a", "awc-external-link", label);
+    link.href = parsed.href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    return link;
+  } catch {
+    return null;
+  }
+}
+
 async function loadAWC() {
   const version = ++state.awcVersion;
   const source = state.source || "trino";
@@ -502,6 +517,9 @@ async function loadAWC() {
     $("awc-notice").textContent = source === "sample"
       ? "Sample mode: live service checks are disabled. Switch to Live Trino to check configured services."
       : "Status reflects only the check described for each service. Refresh to check again.";
+    const console = $("awc-console");
+    const consoleLink = configuredLink(payload.console_url, "Open configured AWC console ↗");
+    console.replaceChildren(consoleLink || document.createTextNode("AWC console link not configured."));
     const list = $("awc-services");
     list.replaceChildren();
     for (const service of payload.services) {
@@ -519,11 +537,14 @@ async function loadAWC() {
       } else {
         row.append(top, el("p", "awc-role", service.role), metadata, detail);
       }
+      const link = configuredLink(service.endpoint_url, "Open configured endpoint host ↗");
+      if (link) row.append(link);
       list.append(row);
     }
   } catch (error) {
     if (version !== state.awcVersion || state.view !== "awc") return;
     $("awc-notice").textContent = `Service checks unavailable: ${text(error.message)}`;
+    $("awc-console").textContent = "Configured console link unavailable. Check the server and retry.";
     $("awc-services").replaceChildren();
   } finally {
     if (version === state.awcVersion) refresh.disabled = false;

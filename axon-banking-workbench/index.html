@@ -83,12 +83,51 @@
       </div>
       <section id="awc-view" class="awc-view" hidden aria-labelledby="awc-heading">
         <div class="awc-intro">
-          <div><h2 id="awc-heading">Axon service connections</h2><p>Explore the blueprint services, their roles and what this app can verify. AWS Glue and S3 are external services, not AWC engines.</p></div>
+          <div><h2 id="awc-heading">Project Axon on AWC</h2><p>Understand the banking use case, set up the app and check its platform connections.</p></div>
           <button id="awc-refresh" type="button" class="refresh">Refresh connections</button>
         </div>
+        <nav class="awc-jump" aria-label="AWC page sections">
+          <a href="#awc-architecture">Architecture</a>
+          <a href="#awc-setup">Setup</a>
+          <a href="#awc-docs">Documentation</a>
+          <a href="#awc-connections">Service status</a>
+        </nav>
+        <section id="awc-architecture" class="awc-section" aria-labelledby="awc-architecture-title">
+          <h3 id="awc-architecture-title">Banking use case architecture</h3>
+          <p>Generated banking data is ingested, stored and cataloged so people can explore it through a dashboard or this separate web app.</p>
+          <ol class="awc-flow">
+            <li><strong>Generate</strong><span>Project Axon example data</span></li>
+            <li><strong>Ingest</strong><span>DataFlow / NiFi</span></li>
+            <li><strong>Store + catalog</strong><span>S3 or COS; AWS Glue metadata</span></li>
+            <li><strong>Query</strong><span>Lakehouse Engine / Trino</span></li>
+            <li><strong>Explore</strong><span>Banking Analytics or separate CDV dashboards</span></li>
+          </ol>
+          <p class="awc-explanation"><strong>Web app:</strong> browser → local Python server → authenticated read-only Trino queries. The server holds credentials; the browser does not receive them. CDV has independent filters. Optional Spark / Airflow summaries and CDV AI Visual are separate from this app.</p>
+        </section>
+        <section id="awc-setup" class="awc-section" aria-labelledby="awc-setup-title">
+          <h3 id="awc-setup-title">Set up the use case and web app</h3>
+          <div class="awc-setup-grid">
+            <div><h4>1. Prepare the banking blueprint</h4><ol><li>Set up the example generator and DataFlow ingestion to approved storage.</li><li>Create Glue tables and connect the Lakehouse Engine.</li><li>Cross-check Ranger, storage and catalog permissions; verify data arrives.</li></ol></div>
+            <div><h4>2. Run Banking Analytics</h4><ol><li>Clone this branch, install Python dependencies and start with explicit sample data.</li><li>For live data, configure the Trino endpoint and AWC access key or direct JWT.</li><li>Check each workflow and its related records; use the guides below for commands.</li></ol></div>
+          </div>
+          <p class="awc-explanation">An authorized platform administrator must prepare cloud services and permissions. Sample data is illustrative and does not verify a live connection.</p>
+        </section>
+        <section id="awc-docs" class="awc-section" aria-labelledby="awc-docs-title">
+          <h3 id="awc-docs-title">Documentation and configured links</h3>
+          <div class="awc-doc-links">
+            <a href="https://github.com/kuldeepsahu1105/cloudera-awc-usecase-artifacts/blob/axon-banking-workbench/README.md" target="_blank" rel="noopener noreferrer">Axon blueprint and AWC setup ↗</a>
+            <a href="https://github.com/kuldeepsahu1105/cloudera-awc-usecase-artifacts/blob/axon-banking-workbench/axon-banking-workbench/docs/SETUP_AND_EXTENDING.md" target="_blank" rel="noopener noreferrer">Web app setup, permissions and extensions ↗</a>
+            <a href="https://github.com/kuldeepsahu1105/cloudera-awc-usecase-artifacts/blob/axon-banking-workbench/axon-banking-workbench/README.md" target="_blank" rel="noopener noreferrer">Banking Analytics guide ↗</a>
+          </div>
+          <p id="awc-console" class="awc-explanation">Loading configured AWC console link…</p>
+          <p class="awc-explanation">Service cards link to configured endpoint origins when available. They may not open a service console; sign in using your organization's approved method.</p>
+        </section>
+        <section id="awc-connections" aria-labelledby="awc-connections-title">
+        <div class="awc-connection-heading"><h3 id="awc-connections-title">Service status</h3><p>AWS Glue and S3 are external services, not AWC engines.</p></div>
         <p id="awc-notice" class="awc-notice" role="status"></p>
         <div class="awc-key"><strong>Understand the checks</strong><span>Verified = authenticated customer-table read. Reachable = HTTP response only, not an integration test. A missing check URL does not mean the service is absent.</span></div>
         <div id="awc-services" class="awc-services" aria-live="polite"></div>
+        </section>
       </section>
       <footer class="app-attribution">Created by <strong>Partner SE Team</strong> — Kuldeep Sahu and CoE Team</footer>
     </main>
