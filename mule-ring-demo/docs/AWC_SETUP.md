@@ -743,8 +743,10 @@ For the actual engine:
    `PUPPYGRAPH_USERNAME` and `PUPPYGRAPH_PASSWORD`. Match the installed server's
    TinkerPop version (this app uses the 3.7 client). Use the actual Marketplace
    TLS port/ingress; never assume public access to port 8182.
-6. Restart and analyze a real stream alert. Inspect the returned provider and
-   query ID. Native query errors stop drafting, **never switch to dummy**.
+6. Restart and analyze a real stream alert. Inspect the returned provider; the
+   query ID is app-generated, so confirm execution in PuppyGraph's query log.
+   Native query errors stop drafting, **never switch to dummy**. What changes in
+   the app and how to demo it: [section 14](#14-optional-add-ons-puppygraph-and-the-agent-studio-case-agent).
 
 Optional deployment-specific HTTP adapter: set `PUPPYGRAPH_ADAPTER_URL` instead
 of the native Gremlin URL. This is an **app-defined bridge contract**, not an
@@ -913,7 +915,8 @@ The following steps verify the actual live integrations:
 6. Select an alert → **Analyze linked accounts**. Inspect provider/cycles and
    limitations. If PuppyGraph is not installed this must say `dummy`.
 7. **Draft selected case**. The backend re-fetches evidence/governance and
-   re-runs core graph enrichment, then invokes the real deployed agent.
+   re-runs core graph enrichment, then calls the Agent Studio agent if
+   `AGENT_DRAFT_URL` is set, otherwise AI Inference. The case records which.
 8. Inspect the brief and expandable evidence. Enter a review rationale and
    approve. The reviewer comes from server configuration, not an editable client
    request field. Approval records reviewer, time and rationale; it does not
@@ -1129,6 +1132,125 @@ npm run flink:key -- revoke   # revokes only the stored Flink key
 
 Stop the app. Leave shared topics, tables and policies unless the platform owner
 asks you to remove them.
+
+## 14. Optional add-ons: PuppyGraph and the Agent Studio case agent
+
+The demo runs end to end without either one. Add them separately and verify each
+before adding the next. **Neither has been run against a real deployment from
+this repository**: the native PuppyGraph Gremlin query and the Agent Studio
+agent call are untested. Automated checks cover only the validation of graph
+results from the optional HTTP bridge, using a substitute endpoint.
+
+| | Without (today) | With it integrated |
+|---|---|---|
+| Ring detection on a selected alert | Local stand-in over the Lakehouse payments, labelled `dummy` | PuppyGraph Gremlin queries, labelled `puppygraph` |
+| Case draft | AI Inference called directly ("not an Agent Studio agent") | Your Agent Studio deployment, through your bridge |
+| Kafka, Flink, Harmony, Lakehouse, approval, Iceberg writes | Unchanged | Unchanged |
+| Sample demo mode | Stand-in graph and template draft | Unchanged: it never calls either service |
+| Staged (unpublished) batch preview | Stand-in | Stand-in: the engine does not hold unsent payments |
+
+### 14.1 PuppyGraph
+
+**What you need**
+
+- PuppyGraph deployed from AWC Marketplace, with its Gremlin endpoint reachable
+  over `wss://` from the app host, and a PuppyGraph username and password. These
+  are separate from the AWC access key.
+- A source connection that reads `graph_accounts` and `graph_payments`
+  (created by `npm run lakehouse:setup`), and Ranger read access for that
+  identity.
+- If PuppyGraph uses a private CA, set `NODE_EXTRA_CA_CERTS` to the CA file
+  before starting the app. TLS verification is not switched off.
+
+**Connect it**
+
+1. Load the schema mapping in [section 6](#6-puppygraph-is-core-dummy-now-marketplace-engine-later)
+   and confirm a known synthetic loop in the PuppyGraph query UI.
+2. Set in `.env`, then restart:
+
+```bash
+GRAPH_PROVIDER=puppygraph
+PUPPYGRAPH_GREMLIN_URL=wss://<puppygraph-host>/gremlin
+PUPPYGRAPH_USERNAME=<user>
+PUPPYGRAPH_PASSWORD=<password>
+PUPPYGRAPH_UI_URL=https://<puppygraph-host>   # optional, adds a console link
+```
+
+`GRAPH_PROVIDER` is the switch. Setting only the URL keeps the stand-in.
+
+**What changes**
+
+- AWC services tab: PuppyGraph goes from **stand-in** to **configured**. It does
+  not turn "verified", because the status check runs no graph query.
+- **Analyze linked accounts** and every new draft show provider `puppygraph` and
+  a `gremlin-…` query ID. The app generates that ID to tag the result; to prove
+  the query ran, look at PuppyGraph's own query log.
+- Queries are limited to the event IDs the app read from Lakehouse, so
+  PuppyGraph must see the same rows. If it caches or imports data, refresh it
+  after new payments arrive.
+- The app rejects cycles or accounts that the Lakehouse payments do not support.
+- If PuppyGraph is down or the query fails, analysis and drafting stop with an
+  error. There is no fallback to the stand-in.
+- Cases drafted earlier keep their `dummy` evidence.
+
+**Demo with it:** select an alert, click **Analyze linked accounts**, point to
+`puppygraph`, run the same ring in the PuppyGraph query UI, then draft the case
+and open its graph evidence.
+
+**Switch back:** set `GRAPH_PROVIDER=dummy` and restart.
+
+### 14.2 Agent Studio case agent
+
+**What you need**
+
+- A model registered in Agent Studio whose connection test succeeds. The earlier
+  `axon-mule-caii` registration failed authentication
+  ([section 7](#7-deploy-the-agent-studio-case-agent)).
+- A deployed case agent using
+  [`agent-instructions.txt`](../integrations/agent-instructions.txt), with no
+  tools that change accounts or approve cases.
+- **A small HTTPS bridge that you build.** This repository does not include one.
+  It translates the app's request into your deployment's real invocation API:
+
+| Direction | Contract |
+|---|---|
+| App to bridge | `POST` JSON `{"instruction": "...", "evidence": {...}}` with a bearer token (`AGENT_TOKEN`, otherwise the AWC token) |
+| Bridge to app | Exactly `{"narrative", "model", "invocation_id"}`; extra fields are rejected |
+| Limits | `narrative` 50 to 30,000 characters; reply within 120 seconds |
+
+Take `model` and `invocation_id` from the runtime, not from the model's text.
+The evidence can hold up to 500 payments, so the bridge or agent must fit it to
+the model's context window.
+
+**Connect it**
+
+```bash
+AGENT_DRAFT_URL=https://<bridge-host>/draft
+AGENT_TOKEN=<only if the bridge needs its own token>
+AGENT_STUDIO_REGISTRY_URL=https://<agent-studio-llm-origin>   # status check
+AGENT_STUDIO_UI_URL=https://<agent-studio-ui>                 # console link
+```
+
+Run `npm run test:draft`. It must print `PASS  Agent Studio invocation adapter`;
+it publishes and saves nothing. Then restart the app.
+
+**What changes**
+
+- New drafts go to the bridge instead of AI Inference, and are labelled
+  **Drafted by Agent Studio invocation adapter** with your model and invocation
+  IDs. AI Inference settings can stay; drafting does not use them while
+  `AGENT_DRAFT_URL` is set.
+- AWC services tab: with the registry URL set and reachable, Agent Studio shows
+  **configured**. That does not prove the agent works; a saved draft does.
+- If the agent fails or returns the wrong shape, no case is created. There is no
+  automatic fallback to AI Inference.
+- Approval is unchanged: a person still reviews and approves. Older cases keep
+  their original drafter.
+
+**Demo with it:** draft the selected alert, point to the drafter label and
+invocation ID, show the same invocation in Agent Studio's trace, then approve.
+
+**Switch back:** clear `AGENT_DRAFT_URL` and restart.
 
 ## References
 

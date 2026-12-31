@@ -417,6 +417,32 @@ export function AwcUseCases({ links }: { links: Record<string, string> }) {
           </li>
         ))}
       </ol>
+      {useCase.addOns && (
+        <>
+          <h3 className="usecase-heading">Optional add-ons</h3>
+          <dl className="usecase-figures">
+            {useCase.addOns.map((addOn) => (
+              <div key={addOn.name}>
+                <dt>{addOn.name}</dt>
+                <dd>
+                  <b>To connect:</b> {addOn.needs}
+                </dd>
+                <dd>
+                  <b>What changes:</b> {addOn.changes}
+                </dd>
+                <dd>
+                  <b>In the demo:</b> {addOn.demo}
+                </dd>
+              </div>
+            ))}
+            {useCase.addOnGuide && (
+              <ExternalLink href={useCase.addOnGuide}>
+                Full steps, contract and limits
+              </ExternalLink>
+            )}
+          </dl>
+        </>
+      )}
       <div className="usecase-links">
         <LinkList
           title="AWC consoles"

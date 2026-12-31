@@ -4,6 +4,7 @@ import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { AppError, paymentSchema, syntheticBatch } from "./domain.js";
 import { approveCase } from "./store.js";
+import { dummyGraph } from "./graph.js";
 import { readFile } from "node:fs/promises";
 
 const safeEqual = (a, b) => {
@@ -109,8 +110,9 @@ export function createApp({
       source: "Unsent synthetic generator",
     }),
   );
+  // Staged payments were never sent to AWC, so an installed graph engine cannot
+  // hold them: the preview always uses the labelled local stand-in.
   app.post("/api/graph/preview", async (req, res) => {
-    const { services } = context(req);
     const { payments, account_id } = z
       .object({
         payments: z.array(paymentSchema).min(1).max(100),
@@ -118,7 +120,7 @@ export function createApp({
       })
       .strict()
       .parse(req.body);
-    res.json(await services.graph(payments, account_id));
+    res.json(dummyGraph(payments, account_id));
   });
   app.get("/api/alerts/:id/graph", async (req, res) => {
     const { store, services } = context(req);

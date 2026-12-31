@@ -14,6 +14,8 @@ PuppyGraph is a **core analysis stage**, not just a visualization. Every case
 draft requires graph enrichment. The installed default is an explicitly labeled
 local dummy, as authorized until PuppyGraph is deployed from AWC Marketplace.
 Set `GRAPH_PROVIDER=puppygraph` to use the native Gremlin adapter after deployment.
+PuppyGraph and the Agent Studio case agent are optional for the demo; see
+[what each needs and changes](docs/AWC_SETUP.md#14-optional-add-ons-puppygraph-and-the-agent-studio-case-agent).
 **Live AWC is the default** and has no dummy fallback for Kafka, Flink, Harmony,
 Trino or Agent Studio. Explicit **Sample demo** mode is a separate, local
 walkthrough with sample payments/signals, dummy graph and a clearly labeled

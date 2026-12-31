@@ -16,6 +16,8 @@ export type UseCase = {
   pipeline: [stage: string, service: string, action: string, asset: string][];
   figures: [figure: string, source: string][];
   steps: Step[];
+  addOns?: { name: string; needs: string; changes: string; demo: string }[];
+  addOnGuide?: string;
   consoles: string[];
   guides: Link[];
   docs: Link[];
@@ -167,6 +169,27 @@ export const useCases: UseCase[] = [
         detail: "Open http://127.0.0.1:4310 and follow the demo checks.",
         command: "npm run build && npm start",
         url: guide("8-build-and-run-the-web-app"),
+      },
+    ],
+    addOnGuide: guide(
+      "14-optional-add-ons-puppygraph-and-the-agent-studio-case-agent",
+    ),
+    addOns: [
+      {
+        name: "PuppyGraph",
+        needs:
+          "Deploy it from AWC Marketplace, map graph_accounts and graph_payments, then set GRAPH_PROVIDER=puppygraph, its wss:// Gremlin URL, username and password.",
+        changes:
+          "Graph results read puppygraph instead of dummy and the badge reads configured. Engine errors stop drafting; nothing falls back.",
+        demo: "Analyze a selected alert and show the query in PuppyGraph's log. Without it, show the labelled stand-in.",
+      },
+      {
+        name: "Agent Studio case agent",
+        needs:
+          "A working model and deployed agent, plus an HTTPS bridge you build. Set AGENT_DRAFT_URL and check it with npm run test:draft.",
+        changes:
+          "Drafts come from the agent instead of AI Inference and are labelled so. If it fails, no case is created.",
+        demo: "Draft a case, show the drafter and invocation ID, then approve. Without it, AI Inference drafts.",
       },
     ],
     consoles: [

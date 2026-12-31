@@ -74,6 +74,10 @@ stand-in. The vertex and edge mapping over `graph_accounts` and `graph_payments`
 is in [AWC_SETUP.md, section 6](../docs/AWC_SETUP.md). The Gremlin queries are
 `cycleQuery` and `neighborsQuery` in [server/graph.js](../server/graph.js).
 
+Both PuppyGraph and the case agent are optional. What each needs, what changes
+and how the demo works with or without them is in
+[AWC_SETUP.md, section 14](../docs/AWC_SETUP.md#14-optional-add-ons-puppygraph-and-the-agent-studio-case-agent).
+
 ## Agent Studio and AI Inference
 
 [agent-instructions.txt](agent-instructions.txt) holds the case-drafting

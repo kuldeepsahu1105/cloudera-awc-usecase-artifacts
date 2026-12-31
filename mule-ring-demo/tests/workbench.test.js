@@ -438,6 +438,16 @@ test("integration artifact downloads are limited to public configuration templat
   assert.equal((await api("/artifacts/%2E%2E%2F.env")).status, 404);
 });
 
+test("staged preview never queries an installed graph engine for unsent payments", async (t) => {
+  const { api, calls } = await fixture(t);
+  const result = await api("/graph/preview", {
+    payments,
+    account_id: "SYN-A100",
+  });
+  assert.equal(result.data.provider, "dummy");
+  assert.deepEqual(calls, []);
+});
+
 test("full orchestration requires graph enrichment before agent draft and persists human approval", async (t) => {
   const { api, store, calls, directory } = await fixture(t);
   await ingest(store, "alerts", alert);
