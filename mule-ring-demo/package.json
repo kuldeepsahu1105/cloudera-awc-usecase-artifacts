@@ -12,8 +12,12 @@
     "build": "vite build",
     "start": "node --env-file-if-exists=.env server/index.js",
     "test": "node --test tests/*.test.js",
+    "test:draft": "node --env-file-if-exists=.env scripts/test-draft.js",
     "check": "tsc --noEmit",
-    "render:awc": "node --env-file-if-exists=.env scripts/render-sql.js"
+    "render:awc": "node --env-file-if-exists=.env scripts/render-sql.js",
+    "lakehouse:setup": "node --env-file-if-exists=.env scripts/lakehouse-setup.js",
+    "flink:key": "node --env-file-if-exists=.env scripts/flink-key.js",
+    "flink:jobs": "node --env-file-if-exists=.env scripts/flink-jobs.js"
   },
   "dependencies": {
     "express": "^5.2.1",

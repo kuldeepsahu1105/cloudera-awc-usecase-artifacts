@@ -75,7 +75,25 @@ export function configFromEnv(env = process.env) {
     throw new Error("Kafka TLS is required.");
   if (!!env.KAFKA_USERNAME !== !!env.KAFKA_PASSWORD)
     throw new Error("Set both Kafka username and password.");
+  // Browser links only: origins of configured endpoints, plus optional UI URLs.
+  const origin = (value) => (value ? new URL(value).origin : "");
+  const consoleOrigin = origin(url(env.AWC_CONSOLE_URL || env.AWC_TOKEN_URL));
+  const links = Object.fromEntries(
+    Object.entries({
+      console: consoleOrigin
+        ? `${consoleOrigin}/admin/deployed-experiences?view=engines`
+        : "",
+      streaming: origin(url(env.STREAMING_API_URL)),
+      harmony: env.HARMONY_URL ? `${origin(url(env.HARMONY_URL))}/docs` : "",
+      lakehouse: env.TRINO_URL ? `${origin(url(env.TRINO_URL))}/ui/` : "",
+      agent: url(env.AGENT_STUDIO_UI_URL),
+      ranger: url(env.RANGER_UI_URL),
+      graph: url(env.PUPPYGRAPH_UI_URL),
+      dataviz: url(env.DATAVIZ_UI_URL),
+    }).filter(([, value]) => value),
+  );
   return {
+    links,
     dataMode,
     allowSampleMode,
     host,
@@ -124,6 +142,7 @@ export function configFromEnv(env = process.env) {
     streaming: {
       apiUrl: url(env.STREAMING_API_URL),
       apiToken: env.STREAMING_API_TOKEN || "",
+      projectId: env.STREAMING_PROJECT_ID || "ffffffff",
       url: url(env.STREAMING_STATUS_URL),
       token: env.STREAMING_TOKEN || "",
     },

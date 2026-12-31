@@ -3,6 +3,38 @@ import type { Payment } from "./types";
 const channelNames = ["mobile", "web", "branch"] as const;
 const channelCounts = () => ({ mobile: 0, web: 0, branch: 0 });
 
+export function accountAnalytics(payments: Payment[], limit = 8) {
+  const totals = new Map<string, { in: number; out: number }>();
+  const total = (account: string) => {
+    if (!totals.has(account)) totals.set(account, { in: 0, out: 0 });
+    return totals.get(account)!;
+  };
+  for (const payment of payments) {
+    total(payment.source_account_id).out += payment.amount;
+    total(payment.destination_account_id).in += payment.amount;
+  }
+  const flows = [...totals]
+    .map(([account, value]) => ({ account, ...value }))
+    .sort(
+      (a, b) =>
+        b.in + b.out - a.in - a.out || a.account.localeCompare(b.account),
+    )
+    .slice(0, limit);
+  const position = new Map(flows.map((flow, index) => [flow.account, index]));
+  const matrix = flows.map(() => flows.map(() => 0));
+  for (const payment of payments) {
+    const row = position.get(payment.source_account_id);
+    const column = position.get(payment.destination_account_id);
+    if (row !== undefined && column !== undefined) matrix[row][column]++;
+  }
+  return {
+    flows,
+    matrix,
+    maxFlow: Math.max(1, ...flows.flatMap((flow) => [flow.in, flow.out])),
+    maxCell: Math.max(1, ...matrix.flat()),
+  };
+}
+
 export function paymentAnalytics(payments: Payment[]) {
   const amounts = channelCounts();
   const counts = channelCounts();

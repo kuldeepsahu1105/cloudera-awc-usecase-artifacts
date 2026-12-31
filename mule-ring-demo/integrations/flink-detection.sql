@@ -29,7 +29,7 @@ CREATE TEMPORARY TABLE payments (
 CREATE TEMPORARY TABLE alerts (
   alert_id STRING,
   account_id STRING,
-  rule STRING,
+  `rule` STRING,
   window_start STRING,
   window_end STRING,
   payment_count BIGINT,

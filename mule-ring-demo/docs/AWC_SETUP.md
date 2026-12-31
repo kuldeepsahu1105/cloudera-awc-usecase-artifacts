@@ -57,15 +57,15 @@ Observations on December 30, 2026 are a snapshot, not continuing availability:
 | Component | Evidence | Still required |
 |---|---|---|
 | AWC identity / console | Real access-key exchange and authenticated deployment discovery succeeded | Keep the key valid and least-privileged; interactive console actions still require browser sign-in |
-| Lakehouse Engine | Actual Trino queries and app health passed; `glue`, `harmonycatalog`, `system` discovered; dedicated Iceberg v2 table and graph views created | Streaming writes and payment evidence are not verified; `payment_events` has zero rows |
+| Lakehouse Engine | Actual Trino queries and app health passed; `glue`, `harmonycatalog`, `system` discovered; three dedicated Iceberg v2 tables and two graph views created; an approval was written to `case_decisions` | Streaming writes and payment evidence are not verified; `payment_events` has no streamed rows |
 | Streams Messaging | Authenticated three-broker Kafka connection; scoped Ranger policies and both demo topics created; 24 synthetic events published and consumed | Keep permissions scoped; verify the actual Flink jobs can consume and publish |
-| Streaming Analytics | Authenticated project API connected; Kafka/Iceberg connector registrations verified | Submit the two use-case jobs; validate runtime dependencies, checkpoints and actual output |
+| Streaming Analytics | Authenticated project API connected; Kafka/Iceberg connector registrations verified | Submit the three use-case jobs (needs a Flink access key created in the console, section 5); validate runtime dependencies, checkpoints and actual output |
 | Harmony Catalog | Existing INTERNAL `harmonycatalog` reused; native management/config/loadTable/updateTable and app metadata check passed | End-to-end streaming ingestion; retain planned lineage labels until observed |
 | AI Gateway and Inference | `axon-model-endpoint` and `maui-bedrock` report running; an authenticated synthetic prompt to `axon-model-endpoint` returned a model response and invocation ID | Confirm the intended model is approved for the data |
 | Agent Studio | Authenticated model registry API connected; a user-scoped `axon-mule-caii` entry was registered, but its model connection test fails authentication; no case agent is deployed | Configure durable, approved model authentication; deploy the case agent and verify native invocation/response mapping |
 | PuppyGraph | User identifies AWC Marketplace option; not installed here | Marketplace deployment and graph mapping; dummy is selected until then |
 
-Only the dedicated schema/table/views and their metadata were provisioned;
+Only the dedicated schema, tables, views and their metadata were provisioned;
 existing Axon Glue tables and shared engines were not replaced. Successful
 metadata/table checks do not prove every object-store service or streaming path
 is healthy. **Live end-to-end acceptance remains blocked** by undeployed streaming
@@ -471,14 +471,31 @@ For COS use its working HTTPS endpoint and path-style access if required.
 If the engine cannot use this REST catalog, **stop and record the blocker**;
 do not relabel an unrelated Glue table as Harmony-integrated.
 
-Run the rendered `lakehouse.sql` in Trino to create the namespace, Iceberg payment
-table and deduplicated graph views. `CREATE OR REPLACE VIEW` updates only this
-use-case's `graph_*` views. It does not modify existing Axon analytics.
+Create the namespace, the Iceberg tables and the graph views with one command
+(it runs [`lakehouse.sql`](../integrations/lakehouse.sql) through Lakehouse
+Engine and is safe to repeat):
 
-For the verified setup these are `harmonycatalog.axon_fraud.payment_events`,
-`graph_accounts` and `graph_payments`. DDL and native metadata calls succeeded;
-`SELECT COUNT(*) FROM harmonycatalog.axon_fraud.payment_events` returned zero.
-This is an empty evidence table, not a completed streaming acceptance test.
+```bash
+npm run lakehouse:setup              # create, then verify
+npm run lakehouse:setup -- --verify  # row counts and snapshot IDs only
+```
+
+You can instead paste `generated/lakehouse.sql` (from `npm run render:awc`) into
+the Lakehouse SQL editor. `CREATE OR REPLACE VIEW` updates only this use-case's
+`graph_*` views. It does not modify existing Axon analytics.
+
+| Iceberg table or view | Role in the use case |
+|---|---|
+| `payment_events` | Evidence behind each case |
+| `mule_alerts` | History of Flink detections, queryable and chartable |
+| `case_decisions` | Who approved which case, against which evidence snapshot |
+| `graph_accounts`, `graph_payments` | The graph model PuppyGraph reads |
+
+Verified on coedemoga: all three tables exist in Harmony's
+`harmonycatalog.axon_fraud` namespace as Iceberg format v2 (listed through the
+Harmony REST API and queried through Lakehouse Engine). They were empty at that
+point, so this is not a streaming acceptance test. More queries, including
+Iceberg time travel, are in the [artifact index](../integrations/README.md).
 
 #### Native metadata method when a Flink session is not ready
 
@@ -521,7 +538,7 @@ await requestJson(tableUrl, {
     }}]
   })
 });
-console.log('Native governance properties saved; verify them in AWC connections.');
+console.log('Native governance properties saved; verify them in AWC services.');
 JS
 ```
 
@@ -548,9 +565,41 @@ CSA hosts the Flink computations; it consumes CSM topics:
    missing JARs. Use the engine's secret references/credential facility if present.
 4. Configure the CSM TLS truststore and SASL identity on every task manager, not
    just your laptop. Ensure Flink can reach advertised broker addresses.
-5. Follow the catalog/table and two-job submission sequence below. Record job
-   IDs from the deployed console. Verify RUNNING state **and** successful
-   checkpoints/input/output metrics in the Flink job UI.
+5. Follow the job deployment sequence below. Record job IDs. Verify RUNNING
+   state **and** successful checkpoints and input/output metrics in the Flink
+   job UI.
+
+### Deploy the three jobs with one command
+
+```bash
+# 1. In the AWC console, create an access key named axon-mule-flink-demo.
+# 2. Save it from a hidden prompt into data/private-flink-runtime.json (0600):
+npm run flink:key -- store
+# 3. Create and start the jobs, then check them:
+npm run flink:jobs -- deploy
+npm run flink:jobs -- status
+# 4. After the demo:
+npm run flink:jobs -- delete
+npm run flink:key -- revoke   # or revoke in the console and delete the file
+```
+
+`flink:key -- create` makes the key through the API, but Knox returns
+`403 KNOX_ACCESS_DENIED` when the caller itself signed in with an access key,
+which is why the console step is needed. Keys never expire. Without a dedicated
+key, `flink:jobs` would embed the app's own key in the stored job SQL, so always
+store one first.
+
+| Job | SQL | Consumer group |
+|---|---|---|
+| `axon_mule_detection` | `flink-detection.sql` | `axon-flink-detection-v1` |
+| `axon_mule_payments_lakehouse` | `flink-lakehouse.sql` | `axon-flink-lakehouse-v1` |
+| `axon_mule_alerts_lakehouse` | `flink-alerts-lakehouse.sql` | `axon-flink-lakehouse-v1` |
+
+The command uses the SSB project `ffffffff` (`ssb_default`), which must be your
+active project in the SQL console. It was verified on coedemoga that this API
+can create, start, report, stop and delete a SQL job. **The three demo jobs
+themselves have not yet run on AWC**, so connector, OAuth-callback and watermark
+behaviour still need a live check.
 
 Set `STREAMING_API_URL` to the CSA origin shown above. A successful authenticated
 project API check displays **connected**, even before jobs exist; the banner
@@ -620,9 +669,9 @@ token endpoint as not allowed, add the JVM option the lab uses:
    It records owner, synthetic classification and the declared ingestion lineage.
    These are deployment-supplied metadata, not auto-discovered lineage.
    Keep undeployed stages labeled planned until records have traversed the jobs.
-4. Submit **two separate long-running SQL jobs**:
-   `flink-detection.sql` and `flink-lakehouse.sql`. Use separate consumer groups.
-5. Confirm both jobs are RUNNING, checkpoints complete and records reach the table.
+4. Submit **three long-running SQL jobs** (`flink:jobs -- deploy` does this):
+   `flink-detection.sql`, `flink-lakehouse.sql` and `flink-alerts-lakehouse.sql`.
+5. Confirm the jobs are RUNNING, checkpoints complete and records reach the tables.
    Set `STREAMING_STATUS_URL` to the actual Flink REST
    `/jobs/<detection-job-id>` endpoint returning `{"state":"RUNNING",...}`.
    The Streaming SQL Console UI URL itself does not satisfy this contract.
@@ -813,8 +862,8 @@ npm run build
 npm start
 ```
 
-Open `http://127.0.0.1:4310`. In **AWC connections**, refresh and inspect each
-status. `configured` does not mean `verified`; job RUNNING does not prove records
+Open `http://127.0.0.1:4310`. In **AWC services**, refresh and inspect each
+status (it also re-checks by itself if you reopen the tab after a minute). `configured` does not mean `verified`; job RUNNING does not prove records
 have flowed. No secret values appear in service-status responses.
 
 For a container:
@@ -967,13 +1016,94 @@ and hover help, desktop/mobile layout and explicit failure states. Navigate
 between all menu options and return to the table: source records and its view
 state should persist without a document reload or an upstream query.
 The five-second background `/api/state` poll reads the local consumed-event
-cache, not Trino. **Refresh connections** is a deliberate upstream check;
-green status indicates a passed check with its recorded time, not proof of
+cache, not Trino. **Refresh data** is the deliberate resync: it reloads records,
+re-runs the graph shown against the evidence source and checks services again.
+Green status indicates a passed check with its recorded time, not proof of
 streaming ingestion or indefinite availability.
 
 Attribution in the app, metadata and these docs reads **Created by Partner SE
 Team** and **Kuldeep Sahu and CoE Team**. It identifies the team; it is not
 technical copy protection and does not change existing repository licensing.
+
+## 12. Ranger cross-check for every component
+
+Check every row before a demo, **even when a policy already exists**. An existing
+policy may name another user, miss an access type or be disabled. Never widen a
+shared policy to fix this demo; add a scoped one.
+
+| Component | Identity that needs access | Required access | How to prove it |
+|---|---|---|---|
+| Kafka topics `axon.payments.v1`, `axon.mule-alerts.v1` (policy `axon-mule-demo-topics`) | App identity and Flink identity | create, describe, publish, consume | Publish from the app and see the events consumed |
+| Kafka groups `axon-mule-workbench`, `axon-flink-detection-v1`, `axon-flink-lakehouse-v1` (policy `axon-mule-demo-groups`) | App identity (workbench), Flink identity (the other two) | describe, consume | Consumer starts without `GROUP_AUTHORIZATION_FAILED` |
+| Harmony Catalog `harmonycatalog`, namespace `axon_fraud` | Setup user, Flink identity, app identity | Setup: create namespace, table, view. Flink: table data write on `payment_events`, `mule_alerts`. App: read metadata and data | `npm run lakehouse:setup -- --verify`, then the AWC tab status |
+| Lakehouse Engine (Trino) catalog `harmonycatalog` | App identity | select on the three tables and two views, **insert** on `case_decisions` | Approve one live case; it must say it was written to Iceberg |
+| Warehouse storage (S3 or Object Store) | Whatever identity Harmony and Flink use for files | read, write under the warehouse path | Checkpoints succeed and snapshots appear |
+| Streaming Analytics | Deployment user and Flink access key | create, run and stop jobs in the project | `npm run flink:jobs -- status` |
+| Agent Studio or AI Inference endpoint | App identity | invoke the model or agent | `npm run test:draft` |
+| PuppyGraph (when installed) | PuppyGraph's data source user | select on `graph_accounts`, `graph_payments` | Run a query in PuppyGraph |
+
+To cross-check in the Ranger UI (link in the app's AWC tab):
+
+1. Open the Kafka service, search for each policy name above and confirm it is
+   enabled, lists the **actual** user of your access key and has the access types
+   shown. Also search by topic name for other allow or deny policies.
+2. Open the Harmony Catalog and Trino services your deployment uses (service
+   names differ between environments) and repeat for the catalog, namespace and
+   tables.
+3. Open **Audit**, filter by your user and look for denied requests after a test
+   run. An empty denied list after a successful test is the best evidence.
+
+The bank branch analytics use case has its own policies; see the README on the
+`axon-banking-workbench` and `main` branches.
+
+## 13. Test each integration and run the demo
+
+Test from the bottom up, so a failure points at one service:
+
+| Step | Command or action | Expected result |
+|---|---|---|
+| Configuration | `npm test && npm run check && npm run build` | All tests pass |
+| Trino and Harmony | `npm run lakehouse:setup -- --verify` | Row counts and Iceberg snapshot IDs |
+| AI Inference | `npm run test:draft` | `PASS`, model ID, invocation ID and duration |
+| Kafka | Start the app, **Live AWC**, generate and publish a batch | Events appear in the AWC stream |
+| Flink | `npm run flink:jobs -- status` | Three jobs RUNNING with completed checkpoints |
+| Status page | **AWC services** tab, **Refresh data** | Each service states what was checked |
+
+`npm run test:draft` sends synthetic fixture evidence through the app's drafting
+code. It publishes and saves nothing, so it is safe to repeat. A 401 or 403 means
+the identity cannot invoke the endpoint; a timeout usually means the model
+endpoint is scaled down.
+
+**Demo script (about 10 minutes)**
+
+1. Open the **AWC services** tab. Walk through the pipeline and say which parts
+   are live, which are stand-ins and which are not deployed.
+2. On **Detection overview**, generate a batch and publish it. Publish a second
+   batch a minute later so Flink's event-time watermark advances.
+3. Show the payment trends, **Money in and out**, **Who pays whom**, amount over
+   time and alerts by rule.
+4. Select an alert, **Analyze linked accounts**, and point at the graph provider
+   label. It reads `dummy` until PuppyGraph is installed.
+5. Draft the case, open the evidence, and approve with a note.
+6. In the Lakehouse Engine query editor show `case_decisions` and, for the
+   evidence as it was, `FOR VERSION AS OF <snapshot_id>` (section 4 and
+   [integrations/README.md](../integrations/README.md)).
+
+If Flink is not deployed, say so: the app then has no live alerts. Use **Sample
+demo** to show the workflow, and do not present its signals as live results.
+
+**Optional settings.** `AGENT_STUDIO_UI_URL` and `RANGER_UI_URL` only add links
+to the AWC tab.
+
+**After the demo**
+
+```bash
+npm run flink:jobs -- stop
+npm run flink:key -- revoke   # revokes only the stored Flink key
+```
+
+Stop the app. Leave shared topics, tables and policies unless the platform owner
+asks you to remove them.
 
 ## References
 

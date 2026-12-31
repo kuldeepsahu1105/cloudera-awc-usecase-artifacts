@@ -88,6 +88,7 @@ export function createSampleServices(store) {
           "Agent Studio",
           "Deterministic sample case template; not AI or an agent invocation.",
         ],
+        ["inference", "AI Inference", "No model is called in Sample mode."],
       ].map(([id, name, detail]) => ({
         id,
         name,

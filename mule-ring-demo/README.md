@@ -54,11 +54,17 @@ event-time counts, **Line/Area/Column** volume, and **Heatmap/Stacked/Table**
 channel activity. Distinct accounts, directed payment links and mean payment
 amount are computed from the same selected source. These aggregate
 the selected source before table filters; no forecast or simulated live metrics
-are shown. Payment events is a separate ledger explorer with its own heading.
+are shown. It also charts money in and out by account, a sender-to-receiver
+matrix, amount against time and alerts by rule and severity. Payment events is a
+separate ledger explorer with its own heading.
 Navigation, chart values, graph accounts and publish controls have visible
 hover/focus help; Escape dismisses tooltips, and tapping accounts pins details.
 
 **[Complete AWC setup, engine/blueprint integration and run guide](docs/AWC_SETUP.md)**
+(includes the [Ranger cross-check](docs/AWC_SETUP.md#12-ranger-cross-check-for-every-component)
+and [integration tests and demo script](docs/AWC_SETUP.md#13-test-each-integration-and-run-the-demo))
+
+**[Scripts, queries and commands](integrations/README.md)**
 
 **[Implementation and verified/unverified integration status](docs/IMPLEMENTATION.md)**
 
@@ -81,9 +87,10 @@ AWC access-key exchange, authenticated Trino/Harmony table checks and Kafka
 TLS/OAUTHBEARER authentication have been verified against the configured AWC.
 Two dedicated Kafka topics and scoped Ranger policies were created; one batch of
 24 synthetic events was published and consumed by the live app. CSA's project
-API is connected, but its detection and ingestion jobs are not deployed.
-The dedicated `harmonycatalog.axon_fraud.payment_events` Iceberg table and graph
-views exist; the evidence table was empty before the Kafka test and has not been
+API is connected, but the three streaming jobs are not deployed.
+The dedicated `harmonycatalog.axon_fraud` Iceberg tables (`payment_events`,
+`mule_alerts`, `case_decisions`) and graph views exist, and an investigator
+approval was written to `case_decisions`. Streamed payment rows have not been
 populated through a bypass. **Full live acceptance is blocked:** the streaming
 jobs have not been deployed, and this workload has no deployed case agent.
 The existing model was registered in Agent Studio, but its connection test
@@ -97,9 +104,11 @@ setup. Sample mode remains a separate working walkthrough, not proof of AWC flow
 
 Menu changes reuse the existing workspace; they do not reload the document or
 query AWC. A five-second background poll reads only the local consumed-event
-cache. Chart switches also require no network request. **Refresh connections**
-explicitly checks upstream services; green Trino status means its evidence-table
-check passed, with the check time available on hover/focus.
+cache. Chart switches also require no network request. **Refresh data**
+reloads payments, alerts, cases and the graph shown, rechecks upstream services
+and reports the sync time, without discarding unsent staging or your review note.
+Green Trino status means its evidence-table check passed, with the check time
+available on hover/focus.
 
 ## Development
 

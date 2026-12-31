@@ -53,7 +53,7 @@ export function createApp({
       !safeEqual(req.get("authorization") || "", `Bearer ${config.apiToken}`)
     ) {
       return next(
-        new AppError(401, "Enter the app access token in AWC connections."),
+        new AppError(401, "Enter the app access token in AWC services."),
       );
     }
     next();
@@ -75,7 +75,9 @@ export function createApp({
   );
   app.get("/api/artifacts/:name", async (req, res) => {
     const allowed = new Set([
+      "README.md",
       "agent-instructions.txt",
+      "flink-alerts-lakehouse.sql",
       "flink-detection.sql",
       "flink-lakehouse.sql",
       "governance.sql",
@@ -98,6 +100,7 @@ export function createApp({
       data_mode: mode,
       checked_at: new Date().toISOString(),
       services: await services.health(),
+      links: config.links,
     });
   });
   app.post("/api/payments/preview", (req, res) =>
@@ -180,8 +183,10 @@ export function createApp({
         404,
         "Select an alert received from Streaming Analytics first.",
       );
+    // Pin evidence to one Iceberg snapshot so the case can be reproduced later.
+    const snapshot_id = await services.snapshot?.();
     const [payments, governance] = await Promise.all([
-      services.evidence(alert.account_id),
+      services.evidence(alert.account_id, snapshot_id),
       services.metadata(),
     ]);
     if (!payments.length)
@@ -195,6 +200,9 @@ export function createApp({
       payments,
       governance,
       graph,
+      ...(snapshot_id
+        ? { iceberg: { table: governance.qualified_name, snapshot_id } }
+        : {}),
       limitations: [
         "Evidence is a bounded two-hop neighborhood (latest 500 payments), not an exhaustive graph or an alert-window reconstruction.",
         "A screening alert or graph cycle does not establish criminal intent. All payment data is synthetic.",
@@ -220,13 +228,34 @@ export function createApp({
       .object({ note: z.string().trim().min(10).max(2000) })
       .strict()
       .parse(req.body);
+    const approved = await approveCase(
+      store,
+      req.params.id,
+      `${config.reviewer}${mode === "sample" ? " (sample demo)" : ""}`,
+      note,
+    );
+    const { services } = context(req);
+    if (!services.recordDecision) return res.json(approved);
+    let lakehouse_record = {
+      state: "recorded",
+      detail: "Written to the Iceberg case_decisions table.",
+    };
+    try {
+      await services.recordDecision(approved);
+    } catch (error) {
+      lakehouse_record = {
+        state: "failed",
+        detail: `Approval is saved locally but not in Iceberg: ${
+          error instanceof AppError ? error.message : "write failed."
+        }`,
+      };
+    }
     res.json(
-      await approveCase(
-        store,
-        req.params.id,
-        `${config.reviewer}${mode === "sample" ? " (sample demo)" : ""}`,
-        note,
-      ),
+      await store.update((state) => {
+        const item = state.cases.find((c) => c.case_id === approved.case_id);
+        item.lakehouse_record = lakehouse_record;
+        return item;
+      }),
     );
   });
   app.use("/api", (req, res) =>

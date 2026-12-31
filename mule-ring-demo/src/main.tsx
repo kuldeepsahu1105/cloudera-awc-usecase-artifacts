@@ -34,7 +34,9 @@ import type {
   State,
 } from "./types";
 import { PaymentsTable, money } from "./PaymentsTable";
+import { AwcCatalog, AwcUseCases, ServiceBadge } from "./AwcCatalog";
 import { Graph } from "./Graph";
+import { AccountInsights } from "./AccountInsights";
 import { Runbook } from "./Runbook";
 import { downloadText } from "./download";
 import { Tooltip } from "./Tooltip";
@@ -56,9 +58,17 @@ const pageTitles: Record<Tab, string> = {
   overview: "Detection overview",
   payments: "Payment events",
   cases: "Investigator case files",
-  connections: "AWC connections",
+  connections: "AWC services",
 };
-const serviceIcons = [Radio, Activity, Database, Server, Network, Sparkles];
+const serviceIcons = [
+  Radio,
+  Activity,
+  Database,
+  Server,
+  Network,
+  Sparkles,
+  Sparkles,
+];
 
 function App() {
   const [tab, setTab] = useState<Tab>("overview");
@@ -76,6 +86,7 @@ function App() {
     "heatmap" | "stacked" | "table"
   >("heatmap");
   const [services, setServices] = useState<Service[]>([]);
+  const [links, setLinks] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<Payment[]>([]);
   const [source, setSource] = useState<"staged" | "stream">("stream");
   const [error, setError] = useState("");
@@ -193,10 +204,15 @@ function App() {
   }, [sample, state.alerts[0]?.alert_id, api]);
   useEffect(() => {
     let active = true;
-    api<{ checked_at: string; services: Service[] }>("/health")
+    api<{
+      checked_at: string;
+      services: Service[];
+      links?: Record<string, string>;
+    }>("/health")
       .then((result) => {
         if (active) {
           setServices(result.services);
+          setLinks(result.links ?? {});
           setChecked(result.checked_at);
         }
       })
@@ -207,6 +223,34 @@ function App() {
       active = false;
     };
   }, [api]);
+  // Status is re-read quietly when the AWC tab opens with a result over a minute old.
+  useEffect(() => {
+    if (
+      tab !== "connections" ||
+      !checked ||
+      Date.now() - Date.parse(checked) < 60_000
+    )
+      return;
+    let active = true;
+    api<{
+      checked_at: string;
+      services: Service[];
+      links?: Record<string, string>;
+    }>("/health")
+      .then((result) => {
+        if (active) {
+          setServices(result.services);
+          setLinks(result.links ?? {});
+          setChecked(result.checked_at);
+        }
+      })
+      .catch((problem) => {
+        if (active) setError(problem.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tab, api]);
   async function action(name: string, fn: () => Promise<void>) {
     setBusy(name);
     setError("");
@@ -265,14 +309,32 @@ function App() {
       setSource("stream");
       await refresh();
     });
-  const checkHealth = () =>
-    action("health", async () => {
-      const result = await api<{ checked_at: string; services: Service[] }>(
-        "/health",
+  // Re-reads records and status on request; unsent staging and review notes are kept.
+  const refreshData = () =>
+    action("refresh", async () => {
+      const current = await api<State>("/state");
+      setState(current);
+      const alert =
+        current.alerts.find((item) => item.alert_id === alertId) ||
+        current.alerts[0];
+      if (graph && alert && graphSource !== "Unsent synthetic staging") {
+        const result = await api<{ graph: GraphResult; payments: Payment[] }>(
+          `/alerts/${encodeURIComponent(alert.alert_id)}/graph`,
+        );
+        setGraph(result.graph);
+        setGraphPayments(result.payments);
+      }
+      const health = await api<{
+        checked_at: string;
+        services: Service[];
+        links?: Record<string, string>;
+      }>("/health");
+      setServices(health.services);
+      setLinks(health.links ?? {});
+      setChecked(health.checked_at);
+      setNotice(
+        `Data resynced at ${new Date().toLocaleTimeString()}: ${current.payments.length} payments, ${current.alerts.length} alerts, ${current.cases.length} cases. Service status rechecked.`,
       );
-      setServices(result.services);
-      setChecked(result.checked_at);
-      await refresh();
     });
   const selectedAlert =
     state.alerts.find((alert) => alert.alert_id === alertId) || state.alerts[0];
@@ -404,7 +466,7 @@ function App() {
               {
                 id: "connections",
                 icon: SlidersHorizontal,
-                text: "AWC connections",
+                text: "AWC services",
                 help: "Check real service readiness and read the setup runbook.",
               },
             ] as const
@@ -486,7 +548,7 @@ function App() {
             content={
               sample
                 ? "Explicit local Sample mode, not a live AWC connection."
-                : `Trino evidence-table read ${trinoVerified ? "passed" : "has not passed"}. Last connection check: ${checked ? new Date(checked).toLocaleString() : "not yet checked"}. Other services have separate checks; use Refresh connections to recheck.`
+                : `Trino evidence-table read ${trinoVerified ? "passed" : "has not passed"}. Last connection check: ${checked ? new Date(checked).toLocaleString() : "not yet checked"}. Other services have separate checks; use Refresh data to recheck.`
             }
           >
             <span
@@ -519,13 +581,14 @@ function App() {
             <button
               className="secondary-button"
               disabled={!!busy}
-              onClick={checkHealth}
+              onClick={refreshData}
+              title="Reload payments, alerts, cases, the graph and service status"
             >
               <RefreshCw
                 size={15}
-                className={busy === "health" ? "spinning" : ""}
+                className={busy === "refresh" ? "spinning" : ""}
               />
-              Refresh connections
+              Refresh data
             </button>
           </div>
           {error && (
@@ -684,7 +747,7 @@ function App() {
                         ? "Generate a synthetic batch first, then add all 24 events to the isolated sample store."
                         : "Add the entire staged batch to local sample records and run reference screening. No AWC calls."
                       : !streamsConnected
-                        ? "Publishing is unavailable until Streams Messaging is connected. Configure and refresh AWC connections, or explicitly select Sample demo."
+                        ? "Publishing is unavailable until Streams Messaging is connected. Configure and refresh AWC services, or explicitly select Sample demo."
                         : !preview.length
                           ? "Generate a synthetic batch before publishing."
                           : "Publish the entire staged batch to Kafka. Table filters never change the batch."
@@ -707,122 +770,118 @@ function App() {
                 </Tooltip>
               </div>
             </div>
-            {tab === "overview" && (
-              <div className="analytics-grid">
-                <Graph
-                  key={mode}
-                  payments={graphPayments}
-                  result={graph}
-                  source={graphSource}
-                />
-                <div className="charts-column">
-                  <section className="panel distribution">
-                    <div className="section-heading">
-                      <div>
-                        <h2>Volume by channel</h2>
-                        <p>
-                          {source === "staged"
-                            ? "Staged example"
-                            : sample
-                              ? "Sample records"
-                              : "Consumed events"}{" "}
-                          · USD
-                        </p>
-                      </div>
-                      <div className="chart-total">
-                        {money(analytics.totalAmount)}
-                        <ChartOptions
-                          label="Channel share presentation"
-                          options={["donut", "pie"]}
-                          value={shareView}
-                          onChange={setShareView}
-                        />
-                      </div>
+            <div className="analytics-grid" hidden={tab !== "overview"}>
+              <Graph
+                key={mode}
+                payments={graphPayments}
+                result={graph}
+                source={graphSource}
+              />
+              <div className="charts-column">
+                <section className="panel distribution">
+                  <div className="section-heading">
+                    <div>
+                      <h2>Volume by channel</h2>
+                      <p>
+                        {source === "staged"
+                          ? "Staged example"
+                          : sample
+                            ? "Sample records"
+                            : "Consumed events"}{" "}
+                        · USD
+                      </p>
                     </div>
-                    <div className="channel-distribution">
-                      <ChannelShare analytics={analytics} variant={shareView} />
-                      <div
-                        className="bar-chart"
-                        role="group"
-                        aria-label={`Payment volume by channel. ${analytics.channels.map((channel) => `${channel.channel}: ${money(channel.amount)}`).join(". ")}`}
-                      >
-                        {analytics.channels.map(
-                          ({ channel, amount, count }) => {
-                            return (
-                              <Tooltip
-                                key={channel}
-                                content={`${channel}: ${money(amount)} across ${count} source payments. ${source === "staged" ? "Unsent staging" : sample ? "Local sample data" : "Kafka-consumed synthetic data"}.`}
-                              >
-                                <div
-                                  className="bar-row"
-                                  tabIndex={0}
-                                  role="img"
-                                  aria-label={`${channel} payment volume: ${money(amount)}`}
-                                >
-                                  <div>
-                                    <span>{channel}</span>
-                                    <strong>{money(amount)}</strong>
-                                  </div>
-                                  <div className="bar-track">
-                                    <span
-                                      style={{
-                                        width: `${(amount / maxAmount) * 100}%`,
-                                      }}
-                                    />
-                                  </div>
-                                </div>
-                              </Tooltip>
-                            );
-                          },
-                        )}
-                      </div>
+                    <div className="chart-total">
+                      {money(analytics.totalAmount)}
+                      <ChartOptions
+                        label="Channel share presentation"
+                        options={["donut", "pie"]}
+                        value={shareView}
+                        onChange={setShareView}
+                      />
                     </div>
-                  </section>
-                  <section className="panel activity-chart">
-                    <div className="section-heading">
-                      <div>
-                        <h2>Payment distribution</h2>
-                        <p>8 equal event-time intervals from the source</p>
-                      </div>
-                      <Activity size={18} />
-                    </div>
+                  </div>
+                  <div className="channel-distribution">
+                    <ChannelShare analytics={analytics} variant={shareView} />
                     <div
-                      className="histogram"
+                      className="bar-chart"
                       role="group"
-                      aria-label={`Payment counts in successive intervals: ${counts.join(", ")}`}
+                      aria-label={`Payment volume by channel. ${analytics.channels.map((channel) => `${channel.channel}: ${money(channel.amount)}`).join(". ")}`}
                     >
-                      {counts.map((count, index) => (
-                        <Tooltip
-                          key={index}
-                          content={
-                            displayed.length
-                              ? `Interval ${index + 1}: ${count} payments, approximately ${new Date(analytics.intervals[index].from!).toLocaleString()} to ${new Date(analytics.intervals[index].to!).toLocaleString()}. Counts use source events, not simulated live traffic.`
-                              : `Interval ${index + 1}: no payment events. Generate staging data, select Sample demo or connect the live stream.`
-                          }
-                        >
-                          <div
-                            tabIndex={0}
-                            role="img"
-                            aria-label={`Interval ${index + 1}: ${count} payments`}
+                      {analytics.channels.map(({ channel, amount, count }) => {
+                        return (
+                          <Tooltip
+                            key={channel}
+                            content={`${channel}: ${money(amount)} across ${count} source payments. ${source === "staged" ? "Unsent staging" : sample ? "Local sample data" : "Kafka-consumed synthetic data"}.`}
                           >
-                            <span className="histogram-value">{count}</span>
                             <div
-                              style={{
-                                height: `${(count / Math.max(1, ...counts)) * 62}px`,
-                              }}
-                            />
-                            <small>{index + 1}</small>
-                          </div>
-                        </Tooltip>
-                      ))}
+                              className="bar-row"
+                              tabIndex={0}
+                              role="img"
+                              aria-label={`${channel} payment volume: ${money(amount)}`}
+                            >
+                              <div>
+                                <span>{channel}</span>
+                                <strong>{money(amount)}</strong>
+                              </div>
+                              <div className="bar-track">
+                                <span
+                                  style={{
+                                    width: `${(amount / maxAmount) * 100}%`,
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          </Tooltip>
+                        );
+                      })}
                     </div>
-                    <div className="chart-note">
-                      Observed event window · no simulated live traffic
+                  </div>
+                </section>
+                <section className="panel activity-chart">
+                  <div className="section-heading">
+                    <div>
+                      <h2>Payment distribution</h2>
+                      <p>8 equal event-time intervals from the source</p>
                     </div>
-                  </section>
-                </div>
+                    <Activity size={18} />
+                  </div>
+                  <div
+                    className="histogram"
+                    role="group"
+                    aria-label={`Payment counts in successive intervals: ${counts.join(", ")}`}
+                  >
+                    {counts.map((count, index) => (
+                      <Tooltip
+                        key={index}
+                        content={
+                          displayed.length
+                            ? `Interval ${index + 1}: ${count} payments, approximately ${new Date(analytics.intervals[index].from!).toLocaleString()} to ${new Date(analytics.intervals[index].to!).toLocaleString()}. Counts use source events, not simulated live traffic.`
+                            : `Interval ${index + 1}: no payment events. Generate staging data, select Sample demo or connect the live stream.`
+                        }
+                      >
+                        <div
+                          tabIndex={0}
+                          role="img"
+                          aria-label={`Interval ${index + 1}: ${count} payments`}
+                        >
+                          <span className="histogram-value">{count}</span>
+                          <div
+                            style={{
+                              height: `${(count / Math.max(1, ...counts)) * 62}px`,
+                            }}
+                          />
+                          <small>{index + 1}</small>
+                        </div>
+                      </Tooltip>
+                    ))}
+                  </div>
+                  <div className="chart-note">
+                    Observed event window · no simulated live traffic
+                  </div>
+                </section>
               </div>
-            )}
+            </div>
             {tab === "overview" && (
               <PaymentTrends
                 analytics={analytics}
@@ -830,6 +889,19 @@ function App() {
                 setVolumeView={setVolumeView}
                 activityView={activityView}
                 setActivityView={setActivityView}
+                source={
+                  source === "staged"
+                    ? "Unsent staging"
+                    : sample
+                      ? "Local sample"
+                      : "Kafka-consumed synthetic data"
+                }
+              />
+            )}
+            {tab === "overview" && (
+              <AccountInsights
+                payments={displayed}
+                alerts={state.alerts}
                 source={
                   source === "staged"
                     ? "Unsent staging"
@@ -1048,6 +1120,12 @@ function App() {
                         Table: {caseFile.evidence.governance.qualified_name}
                       </p>
                       <p>Invocation: {caseFile.invocation_id}</p>
+                      {caseFile.evidence.iceberg && (
+                        <p>
+                          Iceberg snapshot:{" "}
+                          {caseFile.evidence.iceberg.snapshot_id}
+                        </p>
+                      )}
                       <pre>{JSON.stringify(caseFile.evidence, null, 2)}</pre>
                     </details>
                     {caseFile.approval ? (
@@ -1059,6 +1137,9 @@ function App() {
                           <small>
                             {new Date(caseFile.approval.at).toLocaleString()}
                           </small>
+                          {caseFile.lakehouse_record && (
+                            <p>{caseFile.lakehouse_record.detail}</p>
+                          )}
                         </div>
                       </div>
                     ) : (
@@ -1086,7 +1167,7 @@ function App() {
                                 note,
                               });
                               setNotice(
-                                "Investigator approval saved to the local audit record.",
+                                "Approval saved. It is also written to the Iceberg case_decisions table in live mode; see the case for the result.",
                               );
                               setNote("");
                               await refresh();
@@ -1140,71 +1221,43 @@ function App() {
                           <h3>{service.name}</h3>
                           <p>{service.detail}</p>
                         </div>
-                        <span
-                          className={`badge ${["verified", "connected"].includes(service.state) ? "green" : service.state === "dummy" ? "amber" : ""}`}
-                        >
-                          {service.id === "agent" && service.state === "connected"
-                            ? "registry connected"
-                            : service.state}
-                        </span>
+                        <ServiceBadge service={service} />
                       </div>
                     );
                   })}
                 </div>
               </section>
-              <div className="setup-grid">
-                <section className="panel setup-panel">
-                  <h2>Connect this browser session</h2>
-                  <p>
-                    For a remote deployment protected by APP_API_TOKEN. This
-                    token is kept in memory only, never local storage. AWC
-                    credentials stay on the server.
-                  </p>
-                  <form
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      setToken(tokenInput);
-                      setTokenInput("");
-                      setNotice("App session token applied.");
-                    }}
-                  >
-                    <label htmlFor="session-token">App access token</label>
-                    <input
-                      id="session-token"
-                      type="password"
-                      autoComplete="off"
-                      value={tokenInput}
-                      onChange={(event) => setTokenInput(event.target.value)}
-                    />
-                    <button className="secondary-button" type="submit">
-                      <LockKeyhole size={15} />
-                      Apply session token
-                    </button>
-                  </form>
-                </section>
-                <section className="panel setup-panel">
-                  <h2>Integration runbook</h2>
-                  <p>
-                    The repository includes service provisioning, topic and
-                    Flink SQL setup, Lakehouse tables, governance and agent
-                    adapter contracts, and startup steps.
-                  </p>
-                  <code>mule-ring-demo/docs/AWC_SETUP.md</code>
-                  <ol>
-                    <li>Provision and verify AWC services.</li>
-                    <li>Apply Kafka, Flink and Lakehouse artifacts.</li>
-                    <li>
-                      Set server credentials in <code>.env</code>.
-                    </li>
-                    <li>Generate, publish, inspect and approve.</li>
-                  </ol>
-                  <p>
-                    <strong>No browser-only live claim.</strong> A deployed
-                    experience or a successful SSO redirect does not prove a
-                    working integration.
-                  </p>
-                </section>
-              </div>
+              <AwcUseCases links={links} />
+              <AwcCatalog services={services} />
+              <section className="panel setup-panel session-panel">
+                <h2>Connect this browser session</h2>
+                <p>
+                  For a remote deployment protected by APP_API_TOKEN. This token
+                  is kept in memory only, never local storage. AWC credentials
+                  stay on the server.
+                </p>
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    setToken(tokenInput);
+                    setTokenInput("");
+                    setNotice("App session token applied.");
+                  }}
+                >
+                  <label htmlFor="session-token">App access token</label>
+                  <input
+                    id="session-token"
+                    type="password"
+                    autoComplete="off"
+                    value={tokenInput}
+                    onChange={(event) => setTokenInput(event.target.value)}
+                  />
+                  <button className="secondary-button" type="submit">
+                    <LockKeyhole size={15} />
+                    Apply session token
+                  </button>
+                </form>
+              </section>
             </>
           )}
           {tab === "connections" && (

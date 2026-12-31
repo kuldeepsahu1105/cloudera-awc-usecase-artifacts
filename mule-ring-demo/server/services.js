@@ -8,6 +8,7 @@ import {
 } from "./domain.js";
 import { ingest } from "./store.js";
 import { analyzeGraph } from "./graph.js";
+import { flinkJobs } from "./flink.js";
 import { createTokenProvider } from "./auth.js";
 
 export async function requestJson(
@@ -238,17 +239,50 @@ export function createServices(
       });
       return { accepted: payments.length };
     },
-    async evidence(accountId) {
+    async snapshot() {
+      // Snapshot IDs exceed JavaScript's safe integers, so read them as text.
+      const [latest] = await queryTrino(
+        { ...config.trino, token: await auth.getToken() },
+        `SELECT CAST(snapshot_id AS VARCHAR) AS id FROM ${config.trino.catalog}.${config.trino.schema}."${config.trino.table}$snapshots" ORDER BY committed_at DESC LIMIT 1`,
+        request,
+      );
+      return /^\d+$/.test(latest?.id) ? latest.id : null;
+    },
+    async recordDecision(item) {
+      const literal = (value) =>
+        value ? `'${String(value).replaceAll("'", "''")}'` : "NULL";
+      const values = [
+        item.case_id,
+        item.evidence.alert.account_id,
+        item.status,
+        item.approval.reviewer,
+        item.approval.at,
+        item.evidence.iceberg?.snapshot_id,
+        item.evidence.alert.alert_id,
+        item.drafted_by || item.model,
+      ].map(literal);
+      await queryTrino(
+        { ...config.trino, token: await auth.getToken() },
+        `INSERT INTO ${config.trino.catalog}.${config.trino.schema}.case_decisions
+         (case_id, account_id, decision, investigator, decided_at, evidence_snapshot_id, alert_id, drafted_by)
+         VALUES (${values.join(", ")})`,
+        request,
+      );
+    },
+    async evidence(accountId, snapshotId) {
       // Account IDs are validated before reaching this query; still escape literal quotes.
       const escaped = accountId.replaceAll("'", "''");
+      const source = /^\d+$/.test(snapshotId)
+        ? `${table} FOR VERSION AS OF ${snapshotId}`
+        : table;
       const rows = await queryTrino(
         { ...config.trino, token: await auth.getToken() },
         `WITH neighbors AS (
-        SELECT destination_account_id AS account FROM ${table} WHERE source_account_id = '${escaped}'
-        UNION SELECT source_account_id AS account FROM ${table} WHERE destination_account_id = '${escaped}'
+        SELECT destination_account_id AS account FROM ${source} WHERE source_account_id = '${escaped}'
+        UNION SELECT source_account_id AS account FROM ${source} WHERE destination_account_id = '${escaped}'
         UNION SELECT '${escaped}' AS account
       ) SELECT event_id, event_time, source_account_id, destination_account_id, amount, currency, channel, synthetic
-        FROM ${table} WHERE source_account_id IN (SELECT account FROM neighbors) OR destination_account_id IN (SELECT account FROM neighbors)
+        FROM ${source} WHERE source_account_id IN (SELECT account FROM neighbors) OR destination_account_id IN (SELECT account FROM neighbors)
         ORDER BY event_time DESC LIMIT 500`,
         request,
       );
@@ -384,6 +418,38 @@ export function createServices(
           );
         }
       };
+      // Without an explicit status URL, find the demo jobs by name.
+      const jobStatus = async (apiUrl, apiToken) => {
+        const tile = (state, detail) =>
+          status("streaming", "Streaming Analytics", state, detail);
+        let jobs;
+        try {
+          ({ jobs } = await request(
+            `${apiUrl}/api/v2/projects/${encodeURIComponent(config.streaming.projectId)}/jobs`,
+            { token: apiToken || (await auth.getToken()) },
+          ));
+        } catch {
+          jobs = undefined;
+        }
+        if (!Array.isArray(jobs))
+          return tile(
+            "connected",
+            "CSA project API connected. The job list could not be read, so the detection job is not verified.",
+          );
+        const summary = flinkJobs
+          .map(
+            ({ key, name }) =>
+              `${key} ${jobs.find((job) => job.name === name)?.state ?? "not deployed"}`,
+          )
+          .join(", ");
+        const detecting =
+          jobs.find((job) => job.name === flinkJobs[0].name)?.state ===
+          "RUNNING";
+        return tile(
+          detecting ? "verified" : "connected",
+          `CSA project API connected. Jobs: ${summary}.`,
+        );
+      };
       const streamingStatus = async () => {
         const { apiUrl, apiToken, url, token } = config.streaming;
         if (apiUrl) {
@@ -400,13 +466,7 @@ export function createServices(
             },
           );
           if (api.state !== "verified") return api;
-          if (!url)
-            return status(
-              "streaming",
-              "Streaming Analytics",
-              "connected",
-              "CSA project API connected. Detection job is not configured or verified.",
-            );
+          if (!url) return jobStatus(apiUrl, apiToken);
         }
         const job = await probe(
           "streaming",
@@ -515,6 +575,22 @@ export function createServices(
             : "Native engine query adapter selected. Only successful graph enrichment verifies its query path; errors never fall back to dummy.",
         ),
         agentTile(),
+        probe(
+          "inference",
+          "AI Inference",
+          config.inference.url,
+          async () => {
+            const result = await request(`${config.inference.url}/models`, {
+              token: config.inference.token || (await auth.getToken()),
+            });
+            if (!result.data?.some((m) => m.id === config.inference.model))
+              throw new AppError(
+                502,
+                "The endpoint answered but does not serve AI_INFERENCE_MODEL.",
+              );
+          },
+          "Set the model endpoint URL and model ID. Used only for drafting.",
+        ),
       ]);
     },
   };

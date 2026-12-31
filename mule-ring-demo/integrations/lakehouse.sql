@@ -31,4 +31,32 @@ SELECT source_account_id AS account_id FROM ${TRINO_CATALOG}.${TRINO_SCHEMA}.gra
 UNION
 SELECT destination_account_id AS account_id FROM ${TRINO_CATALOG}.${TRINO_SCHEMA}.graph_payments;
 
+-- Flink alerts, written by flink-alerts-lakehouse.sql.
+CREATE TABLE IF NOT EXISTS ${TRINO_CATALOG}.${TRINO_SCHEMA}.mule_alerts (
+  alert_id VARCHAR,
+  account_id VARCHAR,
+  "rule" VARCHAR,
+  window_start VARCHAR,
+  window_end VARCHAR,
+  payment_count BIGINT,
+  counterparty_count BIGINT,
+  total_amount DOUBLE,
+  severity VARCHAR,
+  synthetic BOOLEAN
+)
+WITH (format = 'PARQUET', format_version = 2);
+
+-- Investigator decisions, written by the web app on approval.
+CREATE TABLE IF NOT EXISTS ${TRINO_CATALOG}.${TRINO_SCHEMA}.case_decisions (
+  case_id VARCHAR,
+  account_id VARCHAR,
+  decision VARCHAR,
+  investigator VARCHAR,
+  decided_at VARCHAR,
+  evidence_snapshot_id VARCHAR,
+  alert_id VARCHAR,
+  drafted_by VARCHAR
+)
+WITH (format = 'PARQUET', format_version = 2);
+
 SELECT count(*) AS payment_count FROM ${TRINO_CATALOG}.${TRINO_SCHEMA}.${TRINO_PAYMENTS_TABLE};

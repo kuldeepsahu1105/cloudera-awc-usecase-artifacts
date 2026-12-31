@@ -21,7 +21,26 @@ import {
   sampleAlerts,
 } from "../server/sample.js";
 import { guideSections, sectionId } from "../src/guide.ts";
-import { paymentAnalytics } from "../src/analytics.ts";
+import { accountAnalytics, paymentAnalytics } from "../src/analytics.ts";
+
+test("account analytics ranks accounts and counts only links between them", () => {
+  const pay = (source_account_id, destination_account_id, amount) => ({
+    source_account_id,
+    destination_account_id,
+    amount,
+  });
+  const rows = [pay("A", "B", 100), pay("A", "B", 100), pay("B", "C", 5)];
+  const result = accountAnalytics(rows, 2);
+  assert.deepEqual(result.flows, [
+    { account: "B", in: 200, out: 5 },
+    { account: "A", in: 0, out: 200 },
+  ]);
+  assert.deepEqual(result.matrix, [
+    [0, 0],
+    [2, 0],
+  ]);
+  assert.deepEqual(accountAnalytics([]).flows, []);
+});
 
 const payments = syntheticBatch(new Date("2026-12-30T12:00:30.000Z"), "test");
 const alert = {
@@ -452,6 +471,52 @@ test("full orchestration requires graph enrichment before agent draft and persis
   assert.equal(restored.snapshot().cases[0].evidence.graph.provider, "dummy");
 });
 
+test("drafts pin the Iceberg snapshot and a failed decision write is reported, not hidden", async (t) => {
+  const pinned = [];
+  const { api, store } = await fixture(t, {
+    snapshot: async () => "2896917894486903015",
+    evidence: async (account, snapshot) => {
+      pinned.push(snapshot);
+      return payments;
+    },
+    recordDecision: async () => {
+      throw new Error("no write access");
+    },
+  });
+  await ingest(store, "alerts", alert);
+  const drafted = await api("/cases/draft", { alert_id: alert.alert_id });
+  assert.deepEqual(pinned, ["2896917894486903015"]);
+  assert.equal(
+    drafted.data.evidence.iceberg.snapshot_id,
+    "2896917894486903015",
+  );
+  const approved = await api(`/cases/${drafted.data.case_id}/approve`, {
+    note: "Reviewed synthetic evidence.",
+  });
+  assert.equal(approved.data.status, "approved");
+  assert.equal(approved.data.lakehouse_record.state, "failed");
+  assert.match(approved.data.lakehouse_record.detail, /not in Iceberg/);
+});
+
+test("evidence query reads the pinned snapshot and ignores a malformed one", async () => {
+  const statements = [];
+  const config = configFromEnv({
+    AWC_AUTH_MODE: "jwt",
+    AWC_JWT: "test-token",
+    TRINO_URL: "https://trino.example",
+  });
+  const services = createServices(config, {}, {
+    request: async (url, options) => {
+      statements.push(options.body);
+      return {};
+    },
+  });
+  await services.evidence("ACC-1", "123");
+  await services.evidence("ACC-1", "1; DROP TABLE x");
+  assert.match(statements[0], /payment_events FOR VERSION AS OF 123 WHERE/);
+  assert.doesNotMatch(statements[1], /VERSION AS OF|DROP/);
+});
+
 test("empty governed evidence or failed graph/agent creates no case", async (t) => {
   for (const overrides of [
     { evidence: async () => [] },
@@ -664,12 +729,22 @@ test("CSA API connectivity is distinct from detection-job readiness", async () =
     return (await services.health()).find((service) => service.id === "streaming");
   };
   const apiOnly = await check({}, async (url, options) => {
-    assert.equal(url, "https://csa.example/api/v2/projects");
     assert.equal(options.token, "test-token");
-    return [{ id: "project" }];
+    if (url === "https://csa.example/api/v2/projects")
+      return [{ id: "project" }];
+    assert.equal(url, "https://csa.example/api/v2/projects/ffffffff/jobs");
+    return { jobs: [] };
   });
   assert.equal(apiOnly.state, "connected");
-  assert.match(apiOnly.detail, /job is not configured or verified/);
+  assert.match(apiOnly.detail, /detection not deployed/);
+
+  const byName = await check({}, async (url) =>
+    url.endsWith("/jobs")
+      ? { jobs: [{ name: "axon_mule_detection", state: "RUNNING" }] }
+      : [],
+  );
+  assert.equal(byName.state, "verified");
+  assert.match(byName.detail, /detection RUNNING, payments not deployed/);
 
   const running = await check(
     { STREAMING_STATUS_URL: "https://jobs.example/jobs/123" },
@@ -886,6 +961,7 @@ test("AWC SQL renderer requires inputs, renders all artifacts and keeps secret-b
   for (const name of [
     "flink-detection.sql",
     "flink-lakehouse.sql",
+    "flink-alerts-lakehouse.sql",
     "lakehouse.sql",
     "governance.sql",
   ]) {
@@ -905,7 +981,11 @@ test("AWC SQL renderer requires inputs, renders all artifacts and keeps secret-b
     AWC_CLIENT_SECRET: "test\"quoted\\secret'value",
   };
   await run(process.execPath, [script], { cwd: directory, env: oauthEnv });
-  for (const name of ["flink-detection.sql", "flink-lakehouse.sql"]) {
+  for (const name of [
+    "flink-detection.sql",
+    "flink-lakehouse.sql",
+    "flink-alerts-lakehouse.sql",
+  ]) {
     const sql = await readFile(path.join(directory, "generated", name), "utf8");
     assert.match(sql, /'properties.sasl.mechanism' = 'OAUTHBEARER'/);
     assert.match(sql, /secured\.OAuthBearerLoginCallbackHandler/);
@@ -920,7 +1000,11 @@ test("AWC SQL renderer requires inputs, renders all artifacts and keeps secret-b
       FLINK_CLIENT_SECRET: "flink-only",
     },
   });
-  for (const name of ["flink-detection.sql", "flink-lakehouse.sql"]) {
+  for (const name of [
+    "flink-detection.sql",
+    "flink-lakehouse.sql",
+    "flink-alerts-lakehouse.sql",
+  ]) {
     const sql = await readFile(path.join(directory, "generated", name), "utf8");
     assert.match(sql, /clientId="flink-id"/);
     assert.doesNotMatch(sql, /test-id|quoted/);

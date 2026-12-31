@@ -47,6 +47,7 @@ export type Case = {
     alert: Alert;
     payments: Payment[];
     graph: GraphResult;
+    iceberg?: { table: string; snapshot_id: string };
     governance: {
       owner: string;
       qualified_name: string;
@@ -55,6 +56,7 @@ export type Case = {
     };
   };
   approval?: { reviewer: string; note: string; at: string };
+  lakehouse_record?: { state: "recorded" | "failed"; detail: string };
 };
 export type State = {
   data_mode?: "live" | "sample";
