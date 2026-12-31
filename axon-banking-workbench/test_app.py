@@ -27,6 +27,7 @@ class AWCStatusTests(unittest.TestCase):
         self.assertEqual({row["id"] for row in data["services"]}, {service[0] for service in awc_status.SERVICES})
         self.assertTrue(all(row["action"] for row in data["services"]))
         rows = {row["id"]: row for row in data["services"]}
+        self.assertEqual(rows["ranger"]["name"], "Unified Data Fabric (Apache Ranger)")
         self.assertIn("AWC_STATUS_DATAFLOW_URL", rows["dataflow"]["action"])
         self.assertIn("No separate check", rows["generator"]["action"])
         self.assertNotIn("select Live Trino", rows["generator"]["action"])
