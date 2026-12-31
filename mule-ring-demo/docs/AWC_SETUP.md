@@ -95,9 +95,11 @@ shared engines to work around an authorization error.
 The app starts in **Live AWC** mode (`DATA_MODE=live`). Missing live services
 remain blocked. It never switches to sample data because a service request fails.
 For an offline demonstration, select **Sample demo** in the data-mode switch.
-This explicitly selected mode uses 24 seeded local payments, a local fan-in/out
-reference detector, illustrative metadata, dummy graph analysis and a
-deterministic **sample case template**, not an AI/Agent Studio response.
+This explicitly selected mode uses seeded local payments (the current 24-payment
+ring plus two older ones), a local fan-in/out reference detector, illustrative
+metadata, dummy graph analysis and a deterministic **sample case template**, not
+an AI/Agent Studio response. Three sample case tickets are pre-filled: two
+approved and one awaiting review. The current ring is left open for you to draft.
 No sample action calls the live-service adapters.
 
 The live cache/cases and sample cache/cases use separate persistent stores
@@ -880,8 +882,13 @@ Set `APP_API_TOKEN` before binding beyond loopback. Keep the published port on
 loopback or behind authenticated TLS ingress. Container `.env` syntax must be
 Docker-compatible (unquoted raw values; omit multiline values). Never bake `.env`
 into the image. Mount private CA files and set their paths as needed.
-Enter only the **app** access token in the browser's session field; all AWC
-credentials remain server-side. The token stays in memory and is lost on reload.
+**Do you need the app access token?** No, for the normal local run: leave
+`APP_API_TOKEN` empty and the **AWC services** tab says "not needed". It is a
+password you choose for this app server (for example `openssl rand -hex 32`),
+required only when the app is reachable by others. When it is set, **AWC
+services** shows a field at the top; data does not load until each user enters
+it. It is not an AWC credential. All AWC credentials remain server-side. The
+token stays in browser memory and is lost on reload.
 For multi-user production, replace the shared demo token/reviewer setting with
 enterprise SSO/RBAC and trusted per-user identity; this app is not that system.
 
@@ -918,6 +925,21 @@ event IDs, Harmony qualified name, graph provider/query ID and agent invocation
 ID. Redact secrets and customer/personal information from all screenshots.
 
 ## 10. Troubleshooting and operational limits
+
+### What each status means and what to do
+
+The **AWC services** tab shows the same guidance beside every service.
+
+| Status | Meaning | Your action |
+|---|---|---|
+| verified | An authenticated check passed at the last refresh | None |
+| connected | The service answers, but its part of the use case is not proven. For Streaming Analytics, the detection job is not running or could not be read | Streams Messaging: none, publish a batch. Streaming Analytics: create the Flink access key and deploy the jobs (section 5) |
+| registry connected | Agent Studio lists models, but no case agent has drafted a case | Optional while AI Inference drafts: deploy the agent and set `AGENT_DRAFT_URL` (section 7) |
+| configured | Settings are present but not yet used successfully | Run the step once, for example draft a case or analyze linked accounts |
+| blocked | The check failed | Fix settings, access or Ranger policy, then **Refresh data**. Kafka reconnects by itself after a short interruption |
+| not configured | Required settings are missing | Fill them in `.env` and restart the app (section 2) |
+| stand-in | A labelled local substitute runs instead of the engine | Optional: deploy PuppyGraph (section 6) |
+| sample | Sample mode; nothing live is checked | Switch to **Live AWC** |
 
 | Symptom | Action |
 |---|---|
@@ -1018,6 +1040,9 @@ state should persist without a document reload or an upstream query.
 The five-second background `/api/state` poll reads the local consumed-event
 cache, not Trino. **Refresh data** is the deliberate resync: it reloads records,
 re-runs the graph shown against the evidence source and checks services again.
+Without the button, service status is rechecked when a tab is opened, or the
+browser tab is returned to, and the last check is over 30 minutes old (1 minute
+on **AWC services**). There is no background health polling.
 Green status indicates a passed check with its recorded time, not proof of
 streaming ingestion or indefinite availability.
 

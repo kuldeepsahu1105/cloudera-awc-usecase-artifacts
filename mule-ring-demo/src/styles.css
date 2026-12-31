@@ -560,6 +560,37 @@ main {
   color: #226644;
   border-color: #cfe8da;
 }
+.status-legend {
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.status-legend summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.status-legend dl {
+  margin: 10px 0 0;
+}
+.status-legend dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 5px 0;
+}
+.status-legend dt {
+  min-width: 118px;
+}
+.status-legend dd {
+  flex: 1 1 180px;
+  margin: 0;
+  color: var(--muted);
+}
+.service-row .service-action {
+  margin-top: 6px;
+  color: var(--ink, #24344a);
+  overflow-wrap: anywhere;
+}
 .catalog-panel {
   margin-top: 17px;
 }
@@ -1863,6 +1894,9 @@ code {
     padding: 15px 13px;
     gap: 10px;
     flex-wrap: wrap;
+  }
+  .service-row > div {
+    flex-basis: calc(100% - 48px);
   }
   .service-row .badge {
     margin-left: 48px;

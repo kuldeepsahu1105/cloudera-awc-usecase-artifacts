@@ -43,7 +43,8 @@ screens begin collapsed and can open the full pane on demand.
 Without AWC credentials, **Live AWC** publishing, detection and AI drafting remain
 unavailable. Select **Sample demo** explicitly for a complete local walkthrough:
 inspect sample payments/signals, analyze links, create a sample draft, then approve
-it. Sample state is persisted separately under `DATA_DIR/sample/`; switching back
+it. Three sample case tickets (two approved, one awaiting review) are pre-filled.
+Sample state is persisted separately under `DATA_DIR/sample/`; switching back
 to Live never shows sample cases or counts. There is no automatic failover.
 
 Export the filtered table as CSV, or download a case and its evidence as JSON.
@@ -107,6 +108,8 @@ query AWC. A five-second background poll reads only the local consumed-event
 cache. Chart switches also require no network request. **Refresh data**
 reloads payments, alerts, cases and the graph shown, rechecks upstream services
 and reports the sync time, without discarding unsent staging or your review note.
+Service status is also rechecked when you open a tab, or return to the browser
+tab, and the last check is over 30 minutes old (1 minute on **AWC services**).
 Green Trino status means its evidence-table check passed, with the check time
 available on hover/focus.
 

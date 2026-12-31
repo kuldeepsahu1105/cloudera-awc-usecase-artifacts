@@ -307,8 +307,14 @@ test("live is default and sample walkthrough cannot mutate or invoke live servic
   const sampleHeader = { "X-Axon-Data-Mode": "sample" };
   assert.equal((await api("/state")).data.data_mode, "live");
   const sample = await api("/state", undefined, sampleHeader);
-  assert.equal(sample.data.payments.length, 24);
-  assert.equal(sample.data.alerts.length, 2);
+  assert.equal(sample.data.payments.length, 72);
+  assert.equal(sample.data.alerts.length, 6);
+  assert.deepEqual(
+    sample.data.cases.map((item) => item.status),
+    ["draft", "approved", "approved"],
+  );
+  await initializeSample(sampleStore);
+  assert.equal(sampleStore.snapshot().cases.length, 3);
   const drafted = await api(
     "/cases/draft",
     { alert_id: sample.data.alerts[0].alert_id },
@@ -348,7 +354,7 @@ test("live is default and sample walkthrough cannot mutate or invoke live servic
   );
   assert.equal(
     (await api("/state", undefined, sampleHeader)).data.payments.length,
-    48,
+    96,
   );
   assert.equal((await api("/state")).data.payments.length, 0);
   assert.deepEqual(calls, []);

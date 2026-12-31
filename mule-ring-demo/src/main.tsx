@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createRoot } from "react-dom/client";
 import {
   Activity,
@@ -34,7 +40,13 @@ import type {
   State,
 } from "./types";
 import { PaymentsTable, money } from "./PaymentsTable";
-import { AwcCatalog, AwcUseCases, ServiceBadge } from "./AwcCatalog";
+import {
+  AwcCatalog,
+  AwcUseCases,
+  ServiceAction,
+  ServiceBadge,
+  StatusLegend,
+} from "./AwcCatalog";
 import { Graph } from "./Graph";
 import { AccountInsights } from "./AccountInsights";
 import { Runbook } from "./Runbook";
@@ -96,6 +108,7 @@ function App() {
   const [alertId, setAlertId] = useState("");
   const [token, setToken] = useState("");
   const [tokenInput, setTokenInput] = useState("");
+  const [tokenRequired, setTokenRequired] = useState(false);
   const [activeCase, setActiveCase] = useState("");
   const [note, setNote] = useState("");
   const [graph, setGraph] = useState<GraphResult>();
@@ -124,6 +137,7 @@ function App() {
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
       const result = await response.json();
+      if (response.status === 401) setTokenRequired(true);
       if (!response.ok)
         throw new Error(result.error || `Request failed (${response.status}).`);
       return result as T;
@@ -223,32 +237,47 @@ function App() {
       active = false;
     };
   }, [api]);
-  // Status is re-read quietly when the AWC tab opens with a result over a minute old.
+  const checkedRef = useRef("");
+  checkedRef.current = checked;
+  // Status is re-read quietly when a tab is opened or returned to and the result is
+  // over 30 minutes old (1 minute on the AWC services tab).
   useEffect(() => {
-    if (
-      tab !== "connections" ||
-      !checked ||
-      Date.now() - Date.parse(checked) < 60_000
-    )
-      return;
     let active = true;
-    api<{
-      checked_at: string;
-      services: Service[];
-      links?: Record<string, string>;
-    }>("/health")
-      .then((result) => {
-        if (active) {
-          setServices(result.services);
-          setLinks(result.links ?? {});
-          setChecked(result.checked_at);
-        }
-      })
-      .catch((problem) => {
-        if (active) setError(problem.message);
-      });
+    let pending = false;
+    const recheck = () => {
+      const limit = tab === "connections" ? 60_000 : 30 * 60_000;
+      if (
+        pending ||
+        document.visibilityState !== "visible" ||
+        !checkedRef.current ||
+        Date.now() - Date.parse(checkedRef.current) < limit
+      )
+        return;
+      pending = true;
+      api<{
+        checked_at: string;
+        services: Service[];
+        links?: Record<string, string>;
+      }>("/health")
+        .then((result) => {
+          if (active) {
+            setServices(result.services);
+            setLinks(result.links ?? {});
+            setChecked(result.checked_at);
+          }
+        })
+        .catch((problem) => {
+          if (active) setError(problem.message);
+        })
+        .finally(() => {
+          pending = false;
+        });
+    };
+    recheck();
+    document.addEventListener("visibilitychange", recheck);
     return () => {
       active = false;
+      document.removeEventListener("visibilitychange", recheck);
     };
   }, [tab, api]);
   async function action(name: string, fn: () => Promise<void>) {
@@ -651,7 +680,7 @@ function App() {
               <span>
                 {sample
                   ? "Payments, screening, metadata and case drafting use labeled local examples. Sample approvals and records are stored separately from live data."
-                  : `${connected}/4 data services ready, including a running detection job. Agent invocation is verified only by a saved draft. PuppyGraph provider is shown with each graph result.`}
+                  : `${connected}/4 data services ready. Streaming Analytics counts only while its detection job is running. Agent invocation is verified only by a saved draft. PuppyGraph provider is shown with each graph result.`}
               </span>
             </div>
             <button onClick={() => setTab("connections")}>
@@ -1197,6 +1226,46 @@ function App() {
 
           {tab === "connections" && (
             <>
+              {tokenRequired && (
+                <section className="panel setup-panel session-panel">
+                  <h2>Enter the app access token</h2>
+                  <p>
+                    <strong>Your action is required.</strong> This app server is
+                    password-protected. Until you enter the token, data does not
+                    load and actions fail.
+                  </p>
+                  <p>
+                    Ask the person who runs the server for its APP_API_TOKEN
+                    value (set in the server's .env file). It is not your AWC
+                    password or an AWC token. It is kept in this tab's memory
+                    only, so you enter it again after a reload.
+                  </p>
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      setToken(tokenInput);
+                      setTokenInput("");
+                      setError("");
+                      setNotice(
+                        "Token entered. Data reloads now; an error appears if it is not accepted.",
+                      );
+                    }}
+                  >
+                    <label htmlFor="session-token">App access token</label>
+                    <input
+                      id="session-token"
+                      type="password"
+                      autoComplete="off"
+                      value={tokenInput}
+                      onChange={(event) => setTokenInput(event.target.value)}
+                    />
+                    <button className="secondary-button" type="submit">
+                      <LockKeyhole size={15} />
+                      Unlock this tab
+                    </button>
+                  </form>
+                </section>
+              )}
               <section className="panel connections-panel">
                 <div className="section-heading">
                   <div>
@@ -1209,6 +1278,7 @@ function App() {
                   </div>
                   <span className="badge">Server-side credentials</span>
                 </div>
+                <StatusLegend />
                 <div className="service-list">
                   {services.map((service, index) => {
                     const Icon = serviceIcons[index] || Server;
@@ -1220,6 +1290,7 @@ function App() {
                         <div>
                           <h3>{service.name}</h3>
                           <p>{service.detail}</p>
+                          <ServiceAction service={service} />
                         </div>
                         <ServiceBadge service={service} />
                       </div>
@@ -1229,35 +1300,17 @@ function App() {
               </section>
               <AwcUseCases links={links} />
               <AwcCatalog services={services} />
-              <section className="panel setup-panel session-panel">
-                <h2>Connect this browser session</h2>
-                <p>
-                  For a remote deployment protected by APP_API_TOKEN. This token
-                  is kept in memory only, never local storage. AWC credentials
-                  stay on the server.
-                </p>
-                <form
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    setToken(tokenInput);
-                    setTokenInput("");
-                    setNotice("App session token applied.");
-                  }}
-                >
-                  <label htmlFor="session-token">App access token</label>
-                  <input
-                    id="session-token"
-                    type="password"
-                    autoComplete="off"
-                    value={tokenInput}
-                    onChange={(event) => setTokenInput(event.target.value)}
-                  />
-                  <button className="secondary-button" type="submit">
-                    <LockKeyhole size={15} />
-                    Apply session token
-                  </button>
-                </form>
-              </section>
+              {!tokenRequired && (
+                <section className="panel setup-panel session-panel">
+                  <h2>Access token: not needed</h2>
+                  <p>
+                    No action needed. This app server has not asked for a
+                    password. An administrator sets one (APP_API_TOKEN) only to
+                    restrict access, and must set it before sharing the app over
+                    a network.
+                  </p>
+                </section>
+              )}
             </>
           )}
           {tab === "connections" && (

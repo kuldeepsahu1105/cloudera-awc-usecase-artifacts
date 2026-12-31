@@ -46,16 +46,98 @@ export function sampleAlerts(payments) {
     }));
 }
 
+const investigator = "Sample investigator (sample demo)";
+// Older rings with their own accounts, so the case queue is not empty on first use.
+const history = [
+  {
+    tag: "H1",
+    minutesAgo: 30,
+    scale: 1,
+    tickets: [
+      {
+        rule: "FAN_OUT",
+        note: "Sample review: six onward transfers checked. Escalate for account-holder verification.",
+      },
+      {
+        rule: "FAN_IN",
+        note: "Sample review: collection pattern matches the linked ring. Keep both accounts under watch.",
+      },
+    ],
+  },
+  { tag: "H2", minutesAgo: 12, scale: 0.6, tickets: [{ rule: "FAN_OUT" }] },
+];
+
+async function seedTickets(store) {
+  if (
+    store
+      .snapshot()
+      .cases.some((item) => item.case_id.startsWith("CASE-SAMPLE-"))
+  )
+    return;
+  const services = createSampleServices(store);
+  const governance = await services.metadata();
+  for (const { tag, minutesAgo, scale, tickets } of history) {
+    const at = new Date(
+      Math.floor(Date.now() / 60000 - minutesAgo) * 60000 + 30000,
+    );
+    const rename = (id) => id.replace("SYN-", `SYN-${tag}-`);
+    const payments = syntheticBatch(at, `SAMPLE-${tag}`).map((payment) => ({
+      ...payment,
+      source_account_id: rename(payment.source_account_id),
+      destination_account_id: rename(payment.destination_account_id),
+      amount: Math.round(payment.amount * scale * 100) / 100,
+    }));
+    const alerts = sampleAlerts(payments);
+    const cases = [];
+    for (const { rule, note } of tickets) {
+      const alert = alerts.find((item) => item.rule === rule);
+      const evidence = {
+        alert,
+        payments,
+        governance,
+        graph: dummyGraph(payments, alert.account_id),
+        limitations: [
+          "Pre-filled sample ticket. All payment data is synthetic and no intent is inferred.",
+        ],
+      };
+      cases.push({
+        data_mode: "sample",
+        case_id: `CASE-SAMPLE-${tag}-${rule}`,
+        status: note ? "approved" : "draft",
+        created_at: new Date(at.getTime() + 120000).toISOString(),
+        ...(await services.draft(evidence)),
+        evidence,
+        ...(note
+          ? {
+              approval: {
+                reviewer: investigator,
+                note,
+                at: new Date(at.getTime() + 300000).toISOString(),
+              },
+            }
+          : {}),
+      });
+    }
+    await store.update((state) => {
+      state.payments.push(...payments);
+      state.alerts.push(...alerts);
+      state.cases.unshift(...cases);
+    });
+  }
+}
+
 export async function initializeSample(store) {
-  if (store.snapshot().payments.length) return;
-  const middleOfMinute = new Date(
-    Math.floor(Date.now() / 60000) * 60000 + 30000,
-  );
-  const payments = syntheticBatch(middleOfMinute, "SAMPLE");
-  await store.update((state) => {
-    state.payments = payments;
-    state.alerts = sampleAlerts(payments);
-  });
+  if (!store.snapshot().payments.length) {
+    const middleOfMinute = new Date(
+      Math.floor(Date.now() / 60000) * 60000 + 30000,
+    );
+    const payments = syntheticBatch(middleOfMinute, "SAMPLE");
+    await store.update((state) => {
+      state.payments = payments;
+      state.alerts = sampleAlerts(payments);
+    });
+  }
+  await seedTickets(store);
 }
 
 export function createSampleServices(store) {

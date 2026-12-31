@@ -181,15 +181,129 @@ const labels: Record<string, string> = {
   unconfigured: "not configured",
 };
 
-export function ServiceBadge({ service }: { service?: Service }) {
-  if (!service) return <span className="badge">not checked by this app</span>;
-  const tone = ["verified", "connected"].includes(service.state)
+const meanings: [string, string, string][] = [
+  [
+    "verified",
+    "verified",
+    "An authenticated check of this service passed at the last refresh.",
+  ],
+  [
+    "connected",
+    "connected",
+    "The service answers, but its part of the use case is not proven yet.",
+  ],
+  [
+    "connected",
+    "registry connected",
+    "Agent Studio lists models, but no case agent has drafted a case.",
+  ],
+  [
+    "configured",
+    "configured",
+    "Settings are present. Only a successful use proves them.",
+  ],
+  [
+    "blocked",
+    "blocked",
+    "Set up, but the check failed. This part of the flow will not work.",
+  ],
+  [
+    "unconfigured",
+    "not configured",
+    "Required settings are missing from the server's .env file.",
+  ],
+  [
+    "dummy",
+    "stand-in",
+    "A labelled local substitute runs instead of the AWC engine.",
+  ],
+  [
+    "sample",
+    "sample",
+    "Sample mode: illustrative data, no live service is checked.",
+  ],
+];
+
+const restart = "Then restart the app and click Refresh data.";
+
+// The step that would move this service to a working state, if there is one.
+function actionFor({ id, state, detail }: Service): string {
+  if (state === "sample")
+    return "None for the demo. Switch to Live AWC to check the real service.";
+  if (state === "verified") return "";
+  switch (id) {
+    case "streams":
+      if (state === "connected") return "";
+      return state === "blocked"
+        ? "Wait a few seconds and refresh; the app reconnects by itself. If it stays blocked, check KAFKA_BROKERS, the access key, and the Ranger topic and group policies (guide sections 3 and 12)."
+        : `Set KAFKA_BROKERS and authentication in .env (guide section 3). ${restart}`;
+    case "streaming":
+      return state === "connected"
+        ? "Required for live alerts. In the AWC console create an access key named axon-mule-flink-demo, then run npm run flink:key -- store and npm run flink:jobs -- deploy. If jobs are deployed but not running, run npm run flink:jobs -- status."
+        : `Check STREAMING_API_URL, the access key and Ranger access (guide section 5). ${restart}`;
+    case "harmony":
+      return `Check HARMONY_URL, HARMONY_WAREHOUSE and Ranger catalog access, and run npm run lakehouse:setup if the tables are missing (guide section 4). ${restart}`;
+    case "lakehouse":
+      return `Check TRINO_URL, Ranger table access and that the engine is running, and run npm run lakehouse:setup if the tables are missing (guide section 4). ${restart}`;
+    case "graph":
+      return state === "dummy"
+        ? "Optional: the demo works with the stand-in. For real graph queries, deploy PuppyGraph from AWC Marketplace, set GRAPH_PROVIDER=puppygraph and its URL (guide section 6)."
+        : "Select an alert and click Analyze linked accounts to prove the query path (guide section 6).";
+    case "agent":
+      return state === "unconfigured" || state === "blocked"
+        ? `Check AGENT_STUDIO_REGISTRY_URL and your access to Agent Studio (guide section 7). ${restart}`
+        : "Optional while AI Inference drafts cases. To use an agent, deploy it in Agent Studio from integrations/agent-instructions.txt and set AGENT_DRAFT_URL (guide section 7).";
+    case "inference":
+      return `Check that the model endpoint is running (not scaled to zero), then AI_INFERENCE_URL, AI_INFERENCE_MODEL and access; test with npm run test:draft. ${restart}`;
+    default:
+      return detail;
+  }
+}
+
+export function StatusLegend() {
+  return (
+    <details className="status-legend">
+      <summary>What each status means</summary>
+      <dl>
+        {meanings.map(([state, label, meaning]) => (
+          <div key={label}>
+            <dt>
+              <span className={`badge ${tone(state)}`}>{label}</span>
+            </dt>
+            <dd>{meaning}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  );
+}
+
+export function ServiceAction({ service }: { service: Service }) {
+  const action = actionFor(service);
+  return (
+    <p className="service-action">
+      {action ? (
+        <>
+          <strong>Your action:</strong> {action}
+        </>
+      ) : (
+        "No action needed."
+      )}
+    </p>
+  );
+}
+
+const tone = (state: string) =>
+  ["verified", "connected"].includes(state)
     ? "green"
-    : ["dummy", "blocked"].includes(service.state)
+    : ["dummy", "blocked"].includes(state)
       ? "amber"
       : "";
+
+export function ServiceBadge({ service }: { service?: Service }) {
+  if (!service) return <span className="badge">not checked by this app</span>;
   return (
-    <span className={`badge ${tone}`}>
+    <span className={`badge ${tone(service.state)}`}>
       {service.id === "agent" && service.state === "connected"
         ? "registry connected"
         : (labels[service.state] ?? service.state)}
