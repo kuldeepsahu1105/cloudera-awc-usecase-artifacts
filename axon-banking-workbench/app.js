@@ -292,6 +292,9 @@ function renderList() {
   const list = $("records");
   list.replaceChildren();
   const data = state.data;
+  $("list-description").textContent = data && data.source === "sample" && state.workflow === "service"
+    ? "Sample feedback includes illustrative service requests; these are not tracked tickets."
+    : "Select a row to investigate its details.";
   $("record-count").textContent = data ? `${data.total.toLocaleString()} matching` : "—";
   if (!data || !data.rows.length) {
     list.append(el("p", "empty", data ? "No records found. Try adjusting the filters." : "Records will appear when data is available."));

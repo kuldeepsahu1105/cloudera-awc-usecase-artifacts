@@ -58,6 +58,9 @@ SAMPLE = {
     "feedback": [
         {"feedback_id": 1041, "branch_id": 12, "branch_name": "Harbor Point", "customer_id": 1008, "feedback_type": "Service", "feedback_rating": 2, "feedback_status": "Open", "feedback_comment": "I had to visit twice to update my account details.", "feedback_date": "2026-11-18"},
         {"feedback_id": 1040, "branch_id": 8, "branch_name": "Westlake", "customer_id": 1024, "feedback_type": "Wait time", "feedback_rating": 3, "feedback_status": "In progress", "feedback_comment": "I would like an update on my request.", "feedback_date": "2026-11-17"},
+        {"feedback_id": 1039, "branch_id": 12, "branch_name": "Harbor Point", "customer_id": 1008, "feedback_type": "Card request", "feedback_rating": 3, "feedback_status": "In progress", "feedback_comment": "Sample service request: please follow up on a replacement debit card.", "feedback_date": "2026-11-16"},
+        {"feedback_id": 1038, "branch_id": 12, "branch_name": "Harbor Point", "customer_id": 1008, "feedback_type": "Payment query", "feedback_rating": 4, "feedback_status": "Resolved", "feedback_comment": "Sample service request: a branch associate explained a pending payment.", "feedback_date": "2026-11-15"},
+        {"feedback_id": 1037, "branch_id": 12, "branch_name": "Harbor Point", "customer_id": 1008, "feedback_type": "Account update", "feedback_rating": 5, "feedback_status": "Resolved", "feedback_comment": "Sample service request: contact details were updated after identity verification.", "feedback_date": "2026-11-14"},
     ],
     "calls": [
         {"interactionid": 2801, "customerid": 1008, "calltype": "Account inquiry", "duration": 420, "interactiondate": "2026-11-19", "issueresolved": "No", "satisfactionrating": 2},

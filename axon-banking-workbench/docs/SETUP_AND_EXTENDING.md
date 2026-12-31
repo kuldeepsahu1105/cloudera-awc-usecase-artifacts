@@ -45,7 +45,7 @@ python -m pip install -r requirements.txt
 AXON_DATA_SOURCE=sample PORT=8080 python app.py
 ```
 
-Open <http://127.0.0.1:8080/>. Keep that terminal running; Ctrl+C stops it. On Windows, activate with `.venv\Scripts\activate` and set environment variables using the shell's syntax. The sample data contains a few illustrative records, not a full banking simulation. It is explicitly labeled and never used automatically to mask live failures.
+Open <http://127.0.0.1:8080/>. Keep that terminal running; Ctrl+C stops it. On Windows, activate with `.venv\Scripts\activate` and set environment variables using the shell's syntax. The sample data contains a few illustrative records, not a full banking simulation. Branch service includes example requests represented as feedback records, not tracked tickets. It is explicitly labeled and never used automatically to mask live failures.
 
 Check the sample endpoint in another terminal:
 

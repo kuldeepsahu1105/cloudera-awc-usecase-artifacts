@@ -270,6 +270,15 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(later_page["rows"], [])
         self.assertEqual(later_page["total"], 1)
 
+    def test_sample_service_requests_are_filterable_feedback_with_customer_context(self):
+        data = workflows.load_workflow("service", {"source": "sample", "status": "Resolved"})
+        self.assertEqual(data["source"], "sample")
+        self.assertEqual({row["feedback_id"] for row in data["rows"]}, {1037, 1038})
+        self.assertTrue(all("Sample service request:" in row["feedback_comment"] for row in data["rows"]))
+        self.assertTrue(all(row["customer_id"] == 1008 for row in data["rows"]))
+        detail = workflows.load_details("customers", {"source": "sample", "id": "1008"})
+        self.assertTrue({1037, 1038}.issubset({row["feedback_id"] for row in detail["sections"]["feedback"]}))
+
     def test_activity_trend_limits_dates_and_omits_invalid_values(self):
         rows = [{"feedback_date": f"2026-11-{day:02}", "feedback_status": "Open", "feedback_type": "Service"} for day in range(1, 17)]
         rows.extend([{"feedback_date": "invalid", "feedback_status": "Open", "feedback_type": "Service"}, {"feedback_date": "2026-11-16", "feedback_status": "Open", "feedback_type": "Service"}])
