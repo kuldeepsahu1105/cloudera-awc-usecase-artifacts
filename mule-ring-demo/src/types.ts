@@ -41,6 +41,7 @@ export type Case = {
   created_at: string;
   narrative: string;
   model: string;
+  drafted_by?: string;
   invocation_id: string;
   evidence: {
     alert: Alert;

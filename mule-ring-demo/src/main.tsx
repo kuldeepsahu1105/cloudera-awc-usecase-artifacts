@@ -41,6 +41,8 @@ import { Tooltip } from "./Tooltip";
 import { paymentAnalytics } from "./analytics";
 import { ChannelShare, ChartOptions, PaymentTrends } from "./PaymentTrends";
 import "./styles.css";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 
 const empty: State = {
   payments: [],
@@ -298,7 +300,7 @@ function App() {
       setNotice(
         sample
           ? "Sample template draft saved. This is not an Agent Studio response. Practice the investigator approval step."
-          : "Agent draft saved with its Lakehouse evidence and Harmony metadata. Human review is required.",
+          : "Draft saved with its Lakehouse evidence and Harmony metadata. Human review is required.",
       );
       await refresh();
     });
@@ -888,7 +890,7 @@ function App() {
                       <span>
                         {sample
                           ? "Sample path: local evidence → dummy graph → labeled sample case template."
-                          : "Draft path: Lakehouse + Harmony → core graph enrichment → Agent Studio."}
+                          : "Draft path: Lakehouse + Harmony → core graph enrichment → Agent Studio adapter or AI Inference."}
                       </span>
                       <div className="actions">
                         <button
@@ -967,7 +969,7 @@ function App() {
                     <p>
                       {sample
                         ? "Choose a sample screening signal in Detection overview and create a labeled sample draft."
-                        : "Choose an actual stream alert in Detection overview, then request an Agent Studio draft."}
+                        : "Choose an actual stream alert in Detection overview, then request a case draft."}
                     </p>
                     <button
                       className="secondary-button"
@@ -1026,8 +1028,19 @@ function App() {
                         <Sparkles size={15} />
                         {caseFile.model}
                       </span>
+                      {caseFile.drafted_by && (
+                        <span>Drafted by {caseFile.drafted_by}</span>
+                      )}
                     </div>
-                    <p className="case-narrative">{caseFile.narrative}</p>
+                    <div className="case-narrative">
+                      <Markdown
+                        remarkPlugins={[remarkGfm]}
+                        disallowedElements={["a", "img"]}
+                        unwrapDisallowed
+                      >
+                        {caseFile.narrative}
+                      </Markdown>
+                    </div>
                     <details>
                       <summary>Inspect evidence & provenance</summary>
                       <p>Owner: {caseFile.evidence.governance.owner}</p>

@@ -8,7 +8,7 @@ CREATE CATALOG axon WITH (
   'uri' = '${HARMONY_URL}',
   'warehouse' = '${HARMONY_WAREHOUSE}',
   'oauth2-server-uri' = '${AWC_TOKEN_URL}',
-  'credential' = '${AWC_CLIENT_ID}:${AWC_CLIENT_SECRET}',
+  'credential' = '${FLINK_CREDENTIAL}',
   'header.X-Iceberg-Access-Delegation' = 'vended-credentials',
   'io-impl' = 'org.apache.iceberg.aws.s3.S3FileIO'
 );

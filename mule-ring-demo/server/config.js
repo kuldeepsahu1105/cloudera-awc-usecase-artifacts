@@ -137,6 +137,11 @@ export function configFromEnv(env = process.env) {
       url: url(env.AGENT_DRAFT_URL),
       token: env.AGENT_TOKEN || "",
     },
+    inference: {
+      url: url(env.AI_INFERENCE_URL),
+      model: env.AI_INFERENCE_MODEL || "",
+      token: env.AI_INFERENCE_TOKEN || "",
+    },
     graph: {
       provider: env.GRAPH_PROVIDER || "dummy",
       url: url(env.PUPPYGRAPH_ADAPTER_URL),

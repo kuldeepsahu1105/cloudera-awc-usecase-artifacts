@@ -179,6 +179,8 @@ by Git and excluded from the Docker build.
 | `PUPPYGRAPH_ADAPTER_URL`, `PUPPYGRAPH_TOKEN` | Optional gateway alternative to native Gremlin |
 | `AGENT_STUDIO_REGISTRY_URL`, `AGENT_STUDIO_REGISTRY_TOKEN` | Agent Studio model-registry origin for authenticated connectivity; optional distinct bearer token |
 | `AGENT_DRAFT_URL`, `AGENT_TOKEN` | Deployment-specific case-agent adapter; optional distinct bearer token |
+| `AI_INFERENCE_URL`, `AI_INFERENCE_MODEL`, `AI_INFERENCE_TOKEN` | Direct model drafting when no agent adapter is set; see section 7 |
+| `FLINK_CLIENT_ID`, `FLINK_CLIENT_SECRET` | Optional separate identity rendered into the Flink SQL |
 
 Set all nonsecret endpoint values from your environment. Observed coedemoga values:
 
@@ -597,10 +599,17 @@ contains credentials. Never commit it, upload it to public storage, or log it.
 If using an engine secret-provider facility, substitute secret references instead
 of embedding credentials in SQL and restrict job-config access.
 The access key used for the observed admin setup has broad platform roles: do
-not submit it in persisted CSA job SQL. Provision a separate least-privilege
-Flink identity and verify the deployment's supported secret-storage and renewal
-mechanism before submitting the templates. Neither safe credential storage nor
-the connector runtime compatibility has yet been verified for these jobs.
+not submit it in persisted CSA job SQL. Set `FLINK_CLIENT_ID` and
+`FLINK_CLIENT_SECRET` to a separate identity and `npm run render:awc` uses it
+for both jobs instead of the app's key. Grant that identity only the topic, group
+and table access the jobs need. An access key is bound to the user who creates it
+(see the [archived lab](archive/AWC_KAFKA_LAB.md#kafka-client-configuration) for
+the API call), so a new key made by an administrator is revocable but not
+least-privileged. Verify the deployment's supported secret-storage and renewal
+mechanism before submitting. Neither safe credential storage nor the connector
+runtime compatibility has yet been verified for these jobs. If Kafka rejects the
+token endpoint as not allowed, add the JVM option the lab uses:
+`-Dorg.apache.kafka.sasl.oauthbearer.allowed.urls=<AWC_TOKEN_URL>`.
 
 1. Register the Harmony REST Iceberg catalog using the `CREATE CATALOG` statement
    in `flink-lakehouse.sql`. This uses Iceberg OAuth client credentials and
@@ -753,6 +762,16 @@ Deploy and configure a real agent before enabling drafting:
 5. Inject the resulting HTTPS endpoint as `AGENT_DRAFT_URL`; use AWC automatic
    bearer auth or `AGENT_TOKEN` only if a distinct deployment token is required.
 
+### Draft with AI Inference until an agent is deployed
+
+Set `AI_INFERENCE_URL` to the running model endpoint's OpenAI base URL (console →
+AI Gateway and Inference → endpoint; ends in `/openai/v1`) and
+`AI_INFERENCE_MODEL` to its model ID, then restart. AWC automatic auth is used
+unless `AI_INFERENCE_TOKEN` is set. This applies only when `AGENT_DRAFT_URL` is
+empty. The app sends the alert, up to 60 evidence payments, governance metadata
+and graph result, and labels the case **Cloudera AI Inference (direct model call,
+not an Agent Studio agent)**. Use only an endpoint approved for the data.
+
 For the observed Studio, a user-scoped, non-default `axon-mule-caii` entry was
 created through its `POST /api/v1/llm-endpoints` API with provider `CAII`,
 model `Qwen/Qwen2.5-7B-Instruct`, and the discovered model endpoint's OpenAI
@@ -855,7 +874,7 @@ ID. Redact secrets and customer/personal information from all screenshots.
 |---|---|
 | Sign-in HTML or 302 from API | Use the actual API URL and server-side AWC credentials; an SSO page is not JSON success |
 | Token exchange 400/401/403/503 | Check exact contract, access-key validity, Ranger policy, endpoint and service state; no JWT fallback unless selected |
-| Kafka blocked | Check broker listener routing, CA, mechanism and topic/group ACLs, then restart |
+| Kafka blocked | Check broker listener routing, CA, mechanism and topic/group ACLs; the app retries automatically (restart only after changing `.env`) |
 | Kafka error 29 despite valid OAuth | Ask the Ranger/Kafka administrator for scoped Create/Describe and producer/consumer/group permissions; authentication alone does not grant authorization |
 | No alert despite published events | Inspect job failure, late events, minute boundary split, watermark progress and idle partitions |
 | Table evidence missing | Check Iceberg connector compatibility, checkpoints, Harmony grants, storage health and Trino catalog |

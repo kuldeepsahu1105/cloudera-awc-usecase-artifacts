@@ -1175,7 +1175,6 @@ code {
 }
 .case-narrative {
   padding: 24px 20px;
-  white-space: pre-wrap;
   font-size: 13px;
   line-height: 1.85;
   max-width: 75ch;

@@ -62,6 +62,10 @@ hover/focus help; Escape dismisses tooltips, and tapping accounts pins details.
 
 **[Implementation and verified/unverified integration status](docs/IMPLEMENTATION.md)**
 
+**Archive (reference only, not part of this demo):**
+[AWC Kafka lab — connecting baggage risk monitor](docs/archive/AWC_KAFKA_LAB.md),
+with access-key, Kafka client, Spark, Iceberg and Data Visualization steps.
+
 The in-app setup guide renders headings, tables, code examples and the architecture
 flow, with section navigation, Markdown download and protected downloads of the
 integration templates. It is not a raw Markdown text pane.
@@ -84,9 +88,10 @@ populated through a bypass. **Full live acceptance is blocked:** the streaming
 jobs have not been deployed, and this workload has no deployed case agent.
 The existing model was registered in Agent Studio, but its connection test
 still fails authentication. AWC's separate AI Gateway and
-Inference engine has a running `axon-model-endpoint` that answered a synthetic
-test prompt, and a running `maui-bedrock` gateway; neither is connected to the
-app's Agent Studio case-drafting path.
+Inference engine has a running `axon-model-endpoint`. When `AI_INFERENCE_URL` is
+set and no Agent Studio adapter is configured, case drafts call that endpoint
+directly and are labeled as such; one synthetic draft was verified on it. This
+is not an Agent Studio agent. A running `maui-bedrock` gateway is not used.
 See the runbook for administrator actions and both manual and environment-driven
 setup. Sample mode remains a separate working walkthrough, not proof of AWC flow.
 

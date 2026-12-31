@@ -158,6 +158,7 @@ export function createSampleServices(store) {
           ...evidence.limitations,
           "An investigator must review the underlying evidence, identity and timing before approving an investigation brief. No criminal intent is inferred.",
         ].join("\n\n"),
+        drafted_by: "Sample template (no AI invocation)",
         model: "sample-template (not an AI model)",
         invocation_id: `sample-${crypto.randomUUID()}`,
       };

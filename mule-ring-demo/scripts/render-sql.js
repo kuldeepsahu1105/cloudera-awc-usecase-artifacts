@@ -22,6 +22,8 @@ const required = (key) => {
   return value;
 };
 const sqlString = (value) => value.replaceAll("'", "''");
+const clientKey = (part) =>
+  `${process.env.FLINK_CLIENT_ID ? "FLINK" : "AWC"}_CLIENT_${part}`;
 const jaasString = (value) =>
   value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
 const kafkaSecurityProperties = () => {
@@ -37,8 +39,11 @@ const kafkaSecurityProperties = () => {
   )
     throw new Error("Unsupported Flink Kafka SASL mechanism.");
   const oauth = mechanism === "OAUTHBEARER";
+  // A least-privilege Flink identity keeps the app's key out of submitted jobs.
+  if (!!process.env.FLINK_CLIENT_ID !== !!process.env.FLINK_CLIENT_SECRET)
+    throw new Error("Set both FLINK_CLIENT_ID and FLINK_CLIENT_SECRET.");
   const jaas = oauth
-    ? `org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required clientId="${jaasString(required("AWC_CLIENT_ID"))}" clientSecret="${jaasString(required("AWC_CLIENT_SECRET"))}";`
+    ? `org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required clientId="${jaasString(required(clientKey("ID")))}" clientSecret="${jaasString(required(clientKey("SECRET")))}";`
     : required("KAFKA_JAAS_CONFIG");
   return [
     ["properties.security.protocol", "SASL_SSL"],
@@ -64,6 +69,10 @@ for (const name of names) {
   const template = await readFile(path.join("integrations", name), "utf8");
   const output = template.replace(/\$\{([A-Z_]+)\}/g, (_, key) => {
     if (key === "KAFKA_SECURITY_PROPERTIES") return kafkaSecurityProperties();
+    if (key === "FLINK_CREDENTIAL")
+      return sqlString(
+        `${required(clientKey("ID"))}:${required(clientKey("SECRET"))}`,
+      );
     const value = required(key);
     if (identifiers.has(key) && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(value))
       throw new Error(`Invalid SQL identifier: ${key}`);

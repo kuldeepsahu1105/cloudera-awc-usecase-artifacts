@@ -912,6 +912,26 @@ test("AWC SQL renderer requires inputs, renders all artifacts and keeps secret-b
     assert.ok(sql.includes('clientSecret="test\\"quoted\\\\secret\'\'value"'));
     assert.doesNotMatch(sql, /\$\{/);
   }
+  await run(process.execPath, [script], {
+    cwd: directory,
+    env: {
+      ...oauthEnv,
+      FLINK_CLIENT_ID: "flink-id",
+      FLINK_CLIENT_SECRET: "flink-only",
+    },
+  });
+  for (const name of ["flink-detection.sql", "flink-lakehouse.sql"]) {
+    const sql = await readFile(path.join(directory, "generated", name), "utf8");
+    assert.match(sql, /clientId="flink-id"/);
+    assert.doesNotMatch(sql, /test-id|quoted/);
+  }
+  await assert.rejects(
+    run(process.execPath, [script], {
+      cwd: directory,
+      env: { ...oauthEnv, FLINK_CLIENT_ID: "flink-id" },
+    }),
+    /Set both FLINK_CLIENT_ID/,
+  );
   await assert.rejects(
     run(process.execPath, [script], {
       cwd: directory,
@@ -919,4 +939,86 @@ test("AWC SQL renderer requires inputs, renders all artifacts and keeps secret-b
     }),
     /Invalid SQL identifier/,
   );
+});
+
+test("Kafka consumer reconnects after an unrecoverable crash", async (t) => {
+  const consumers = [];
+  class TestKafka {
+    producer() {
+      return { async connect() {}, async disconnect() {} };
+    }
+    consumer() {
+      const handlers = {};
+      const consumer = {
+        events: {
+          CRASH: "crash",
+          DISCONNECT: "disconnect",
+          GROUP_JOIN: "join",
+        },
+        handlers,
+        on: (event, handler) => (handlers[event] = handler),
+        async connect() {},
+        async disconnect() {},
+        async subscribe() {},
+        async run() {},
+      };
+      consumers.push(consumer);
+      return consumer;
+    }
+  }
+  const services = createServices(
+    configFromEnv({ KAFKA_BROKERS: "broker.example:9093" }),
+    {},
+    { KafkaClient: TestKafka, retryBaseMs: 5 },
+  );
+  t.after(() => services.stop());
+  t.mock.method(console, "error", () => {});
+  const streams = async () =>
+    (await services.health()).find((service) => service.id === "streams");
+  await services.start();
+  const error = Object.assign(new Error("secret detail"), {
+    name: "KafkaJSSASLAuthenticationError",
+  });
+  consumers[0].handlers.crash({ payload: { error, restart: true } });
+  assert.equal((await streams()).state, "blocked");
+  consumers[0].handlers.join();
+  assert.equal((await streams()).state, "connected");
+  consumers[0].handlers.crash({ payload: { error, restart: false } });
+  const down = await streams();
+  assert.equal(down.state, "blocked");
+  assert.match(down.detail, /KafkaJSSASLAuthenticationError/);
+  assert.doesNotMatch(down.detail, /secret detail/);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(consumers.length, 2);
+  assert.equal((await streams()).state, "connected");
+});
+
+test("AI Inference drafts are labeled and are not presented as an Agent Studio agent", async () => {
+  const config = configFromEnv({
+    AWC_AUTH_MODE: "jwt",
+    AWC_JWT: "test-token",
+    AI_INFERENCE_URL: "https://caii.example/openai/v1",
+    AI_INFERENCE_MODEL: "test-model",
+  });
+  const services = createServices(
+    config,
+    {},
+    {
+      request: async (url, options) => {
+        assert.equal(url, "https://caii.example/openai/v1/chat/completions");
+        assert.equal(options.token, "test-token");
+        const sent = JSON.parse(JSON.parse(options.body).messages[1].content);
+        assert.equal(sent.payments.length, 60);
+        assert.equal(sent.payments_omitted, 40);
+        return {
+          id: "chatcmpl-1",
+          model: "test-model",
+          choices: [{ message: { content: "Case narrative ".repeat(6) } }],
+        };
+      },
+    },
+  );
+  const draft = await services.draft({ payments: Array(100).fill({}) });
+  assert.equal(draft.invocation_id, "chatcmpl-1");
+  assert.match(draft.drafted_by, /not an Agent Studio agent/);
 });
