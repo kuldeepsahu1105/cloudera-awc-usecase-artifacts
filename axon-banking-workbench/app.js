@@ -16,7 +16,6 @@ const columns = {
 };
 const state = {workflow: "service", view: "workflow", source: document.body.dataset.defaultSource, data: null, selected: null, filters: {}, page: 0, sort: "date", direction: "desc", listVersion: 0, detailVersion: 0, awcVersion: 0};
 const requestCache = new Map();
-const CACHE_TTL = 60_000;
 const CACHE_LIMIT = 40;
 const $ = (id) => document.getElementById(id);
 const text = (value, fallback = "Not available") => value === null || value === undefined || value === "" ? fallback : String(value);
@@ -55,10 +54,12 @@ async function getJSON(path, params) {
   query.sort();
   const key = `${path}?${query}`;
   const cached = requestCache.get(key);
-  if (cached && cached.expires > Date.now()) {
-    return cached.expires === Infinity ? cached.promise : {...await cached.promise, reused: true};
+  if (cached) {
+    requestCache.delete(key);
+    requestCache.set(key, cached);
+    return cached.pending ? cached.promise : {...await cached.promise, reused: true};
   }
-  const entry = {path, params: {...params}, expires: Infinity};
+  const entry = {path, params: {...params}, pending: true};
   requestCache.set(key, entry);
   while (requestCache.size > CACHE_LIMIT) requestCache.delete(requestCache.keys().next().value);
   entry.promise = (async () => {
@@ -67,7 +68,7 @@ async function getJSON(path, params) {
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "Unable to load data.");
       const fetchedAt = Date.now();
-      entry.expires = fetchedAt + CACHE_TTL;
+      entry.pending = false;
       if (Object.keys(payload.analytics_errors || {}).length || Object.keys(payload.section_errors || {}).length) {
         if (requestCache.get(key) === entry) requestCache.delete(key);
       }
@@ -102,16 +103,23 @@ function renderChart(data) {
         chart.append(el("p", "chart-empty", "No category counts available."));
         continue;
       }
-      const layout = el("div", "donut-layout");
-      const donut = el("div", $("share-view").value === "pie" ? "donut pie" : "donut");
-      donut.setAttribute("aria-hidden", "true");
+      const shareView = $("share-view").value;
+      const layout = el("div", shareView === "stacked" ? "share-stack-layout" : "donut-layout");
+      const visual = el("div", shareView === "stacked" ? "share-stack" : shareView === "pie" ? "donut pie" : "donut");
+      visual.setAttribute("aria-hidden", "true");
       let position = 0;
       const stops = items.map((item, index) => {
         const start = position;
         position += 100 * item.value / total;
+        if (shareView === "stacked") {
+          const part = el("span", "share-stack-part");
+          part.style.width = `${100 * item.value / total}%`;
+          part.style.backgroundColor = palette[index % palette.length];
+          visual.append(part);
+        }
         return `${palette[index % palette.length]} ${start}% ${position}%`;
       });
-      donut.style.background = `conic-gradient(${stops.join(", ")})`;
+      if (shareView !== "stacked") visual.style.background = `conic-gradient(${stops.join(", ")})`;
       const legend = el("div", "donut-legend");
       for (const [index, item] of items.entries()) {
         const line = el("div", "legend-row");
@@ -122,13 +130,15 @@ function renderChart(data) {
         line.append(swatch, el("span", "legend-label", item.label), el("strong", "legend-value", value));
         legend.append(line);
       }
-      layout.append(donut, legend);
+      layout.append(visual, legend);
       chart.append(layout, el("p", "chart-footnote", "Percentages are shares of the categories shown."));
       continue;
     }
     const max = Math.max(...items.map((item) => item.value), 1);
-    const vertical = $("category-view").value === "column";
+    const categoryView = $("category-view").value;
+    const vertical = categoryView === "column";
     chart.classList.toggle("column-chart", vertical);
+    chart.classList.toggle("lollipop-chart", categoryView === "lollipop");
     for (const item of items) {
       const row = el("div", "bar-row");
       const track = el("div", "bar-track");
@@ -164,23 +174,38 @@ function renderAnalytics(data) {
     svg.setAttribute("class", "trend-svg");
     svg.setAttribute("aria-hidden", "true");
     const coords = points.map((point, index) => [range ? 12 + 376 * (dates[index] - dates[0]) / range : 200, 112 - 96 * point.value / max]);
-    if ($("activity-view").value === "area" && coords.length > 1) {
+    const activityView = $("activity-view").value;
+    if (activityView === "area" && coords.length > 1) {
       const area = document.createElementNS(svg.namespaceURI, "polygon");
       area.setAttribute("points", `${coords[0][0]},112 ${coords.map(([x, y]) => `${x},${y}`).join(" ")} ${coords[coords.length - 1][0]},112`);
       area.setAttribute("class", "trend-area");
       svg.append(area);
     }
-    const polyline = document.createElementNS(svg.namespaceURI, "polyline");
-    polyline.setAttribute("points", coords.map(([x, y]) => `${x},${y}`).join(" "));
-    polyline.setAttribute("class", "trend-line");
-    svg.append(polyline);
-    for (const [x, y] of coords) {
-      const circle = document.createElementNS(svg.namespaceURI, "circle");
-      circle.setAttribute("cx", x);
-      circle.setAttribute("cy", y);
-      circle.setAttribute("r", "4");
-      circle.setAttribute("class", "trend-point");
-      svg.append(circle);
+    if (activityView === "columns") {
+      const gap = coords.length > 1 ? Math.min(...coords.slice(1).map(([x], index) => x - coords[index][0])) : 24;
+      const width = Math.min(20, gap * 0.7);
+      for (const [x, y] of coords) {
+        const bar = document.createElementNS(svg.namespaceURI, "rect");
+        bar.setAttribute("x", x - width / 2);
+        bar.setAttribute("y", y);
+        bar.setAttribute("width", width);
+        bar.setAttribute("height", 112 - y);
+        bar.setAttribute("class", "trend-column");
+        svg.append(bar);
+      }
+    } else {
+      const polyline = document.createElementNS(svg.namespaceURI, "polyline");
+      polyline.setAttribute("points", coords.map(([x, y]) => `${x},${y}`).join(" "));
+      polyline.setAttribute("class", "trend-line");
+      svg.append(polyline);
+      for (const [x, y] of coords) {
+        const circle = document.createElementNS(svg.namespaceURI, "circle");
+        circle.setAttribute("cx", x);
+        circle.setAttribute("cy", y);
+        circle.setAttribute("r", "4");
+        circle.setAttribute("class", "trend-point");
+        svg.append(circle);
+      }
     }
     const labels = el("div", "trend-values");
     for (const point of points) labels.append(el("span", "", `${point.day}: ${point.value.toLocaleString()}`));
@@ -199,7 +224,8 @@ function renderAnalytics(data) {
     scroll.tabIndex = 0;
     scroll.setAttribute("role", "region");
     scroll.setAttribute("aria-label", "Category comparison; scroll to see all columns");
-    const table = el("table", $("comparison-view").value === "table" ? "heatmap-table plain-counts" : "heatmap-table");
+    const comparisonView = $("comparison-view").value;
+    const table = el("table", comparisonView === "table" ? "heatmap-table plain-counts" : "heatmap-table");
     const head = el("thead", "");
     const heading = el("tr", "");
     heading.append(el("th", "", "Category"));
@@ -217,9 +243,23 @@ function renderAnalytics(data) {
       row.append(th);
       for (const series of data.secondary_chart) {
         const value = lookup.get(JSON.stringify([item.label, series.label])) || 0;
-        const cell = el("td", "heatmap-cell", value.toLocaleString());
-        cell.style.backgroundColor = `rgba(8, 119, 88, ${0.08 + 0.72 * value / max})`;
-        if (value / max > 0.55) cell.classList.add("heatmap-dark");
+        const cell = el("td", "heatmap-cell");
+        if (comparisonView === "bubble") {
+          cell.classList.add("bubble-cell");
+          if (value) {
+            const bubble = el("span", "bubble-marker");
+            const size = 32 * Math.sqrt(value / max);
+            bubble.style.width = `${size}px`;
+            bubble.style.height = `${size}px`;
+            bubble.setAttribute("aria-hidden", "true");
+            cell.append(bubble);
+          }
+          cell.append(el("span", "bubble-value", value.toLocaleString()));
+        } else {
+          cell.textContent = value.toLocaleString();
+          cell.style.backgroundColor = `rgba(8, 119, 88, ${0.08 + 0.72 * value / max})`;
+          if (value / max > 0.55) cell.classList.add("heatmap-dark");
+        }
         row.append(cell);
       }
       body.append(row);
@@ -580,7 +620,7 @@ async function load() {
     $("source").className = `source ${data.source === "sample" ? "sample" : data.reused ? "snapshot" : "connected"}`;
     $("source").textContent = data.source === "sample" ? "●  Sample demo" : data.reused ? "●  Live snapshot · Trino" : "●  Connected · Live Trino";
     const sourceNotice = data.source === "sample" ? "Sample mode · Illustrative records, not data from your AWC environment." : "Read-only Trino data · Filters apply to this workspace, not the CDV dashboard.";
-    const freshness = ` Fetched ${new Date(data.fetchedAt).toLocaleTimeString()}. Reused for up to 60 seconds; Refresh data fetches again.`;
+    const freshness = ` Last synced (app fetch): ${new Date(data.fetchedAt).toLocaleString()}. Snapshot retained until refresh, page reload or cache eviction; Refresh data fetches again.`;
     notice((state.filters.customer_id ? `${sourceNotice} Showing customer ID ${state.filters.customer_id}; clear filters to see all customers.` : sourceNotice) + freshness);
     renderChart(data);
     renderList();

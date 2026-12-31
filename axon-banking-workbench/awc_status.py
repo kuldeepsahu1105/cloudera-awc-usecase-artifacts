@@ -28,6 +28,10 @@ SERVICES = (
     ("registry", "AI Registry", "Registers the model used by the dashboard's AI Visual.", "CAI/", "AWC_STATUS_REGISTRY_URL"),
     ("inference", "AI Inference", "Serves the Qwen2.5-7B model for the dashboard's AI Visual.", "CAI/", "AWC_STATUS_INFERENCE_URL"),
     ("ranger", "Apache Ranger", "Defines access policies for the connected services.", "README.md", "AWC_STATUS_RANGER_URL"),
+    ("generator", "Project Axon generator (external app)", "Serves synthetic banking records for the blueprint ingestion pipeline.", "README.md", None),
+    ("app", "Banking Analytics (local app)", "Serves this read-only interface and queries Trino on the browser's behalf.", "axon-banking-workbench/", None),
+    ("identity", "AWC token API / direct JWT", "Authenticates the app's Trino connection; direct JWT is an alternative to access-key exchange.", "axon-banking-workbench/auth.py", None),
+    ("iam", "AWS IAM (external)", "Controls the AWS identities and permissions used for storage and catalog access.", "README.md, CDE/", None),
 )
 
 
@@ -56,6 +60,8 @@ def _origin(value):
 
 def _service_origin(service):
     if service[0] != "lakehouse":
+        if service[4] is None:
+            return None
         return _origin(os.environ.get(service[4], ""))
     host = os.environ.get("TRINO_HOST", "")
     port = os.environ.get("TRINO_PORT", "443")
@@ -135,8 +141,14 @@ def statuses(source):
         ]}
     if source != "trino":
         raise ValueError("Data source must be trino or sample")
+    def check(service):
+        if service[0] == "lakehouse":
+            return _check_lakehouse(service)
+        if service[4] is None:
+            return _result(service, "Not checked by app", "Listed as a dependency; no separate status check is performed.")
+        return _check_url(service)
+
     with ThreadPoolExecutor(max_workers=len(SERVICES)) as pool:
-        futures = [pool.submit(_check_lakehouse if service[0] == "lakehouse" else _check_url, service)
-                   for service in SERVICES]
+        futures = [pool.submit(check, service) for service in SERVICES]
         results = [future.result() for future in futures]
     return {"source": source, "console_url": _origin(os.environ.get("AWC_CONSOLE_URL", "")), "services": results}

@@ -20,13 +20,26 @@ class AWCStatusTests(unittest.TestCase):
     def test_sample_never_checks_live_services_and_lists_all_blueprint_stages(self):
         with patch.object(awc_status, "_check_url") as url_check, patch.object(awc_status, "_check_lakehouse") as trino_check:
             data = awc_status.statuses("sample")
-        self.assertEqual(len(data["services"]), 11)
+        self.assertTrue({"generator", "app", "identity", "iam", "dataflow", "storage", "glue", "lakehouse",
+                         "explorer", "engineering", "orchestrator", "visualization", "registry", "inference",
+                         "ranger"}.issubset({row["id"] for row in data["services"]}))
         self.assertEqual({row["status"] for row in data["services"]}, {"Not checked by app"})
         self.assertEqual({row["id"] for row in data["services"]}, {service[0] for service in awc_status.SERVICES})
         url_check.assert_not_called()
         trino_check.assert_not_called()
         with self.assertRaises(ValueError):
             awc_status.statuses("unknown")
+
+    def test_unprobed_dependencies_are_not_reported_as_verified(self):
+        with patch.dict(os.environ, {}, clear=True), patch.object(awc_status, "_check_url") as url_check, \
+                patch.object(awc_status, "_check_lakehouse") as trino_check:
+            data = awc_status.statuses("trino")
+        unprobed = [row for row in data["services"] if row["id"] in {"generator", "app", "identity", "iam"}]
+        self.assertEqual(len(unprobed), 4)
+        self.assertEqual({row["status"] for row in unprobed}, {"Not checked by app"})
+        self.assertTrue(all(row["endpoint_url"] is None for row in unprobed))
+        self.assertEqual(url_check.call_count, 10)
+        trino_check.assert_called_once()
 
     def test_links_expose_only_safe_configured_https_origins(self):
         env = {

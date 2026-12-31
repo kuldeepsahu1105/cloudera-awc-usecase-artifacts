@@ -56,10 +56,10 @@
       <section class="summary" aria-label="Filtered data summaries">
         <div class="summary-header"><div><h2>Explore the distribution</h2><p>All matching records before pagination · up to eight categories per chart</p></div><strong id="total-count">—</strong></div>
         <div class="visual-controls" role="group" aria-label="Chart presentation">
-          <label>Share <select id="share-view"><option value="donut">Donut</option><option value="pie">Pie</option></select></label>
-          <label>Categories <select id="category-view"><option value="bar">Horizontal bars</option><option value="column">Columns</option></select></label>
-          <label>Activity <select id="activity-view"><option value="line">Line</option><option value="area">Area</option></select></label>
-          <label>Comparison <select id="comparison-view"><option value="heatmap">Heatmap</option><option value="table">Count table</option></select></label>
+          <label>Share <select id="share-view"><option value="donut">Donut</option><option value="pie">Pie</option><option value="stacked">Stacked share</option></select></label>
+          <label>Categories <select id="category-view"><option value="bar">Horizontal bars</option><option value="column">Columns</option><option value="lollipop">Lollipop</option></select></label>
+          <label>Activity <select id="activity-view"><option value="line">Line</option><option value="area">Area</option><option value="columns">Date columns</option></select></label>
+          <label>Comparison <select id="comparison-view"><option value="heatmap">Heatmap</option><option value="table">Count table</option><option value="bubble">Bubble matrix</option></select></label>
         </div>
         <div class="summary-grid">
           <div class="chart-panel"><div class="chart-heading"><h3 id="chart-title">Feedback by status</h3><details class="inline-help"><summary aria-label="About the first chart">?</summary><div class="help-popover">Counts use matching rows before pagination and show up to eight categories. Percentages use only the categories shown, not omitted categories.</div></details></div><div id="chart" class="chart" aria-live="polite"></div></div>
@@ -67,7 +67,7 @@
         </div>
         <div class="summary-grid analytics-grid">
           <div class="chart-panel"><div class="chart-heading"><h3>Recorded activity over time</h3><details class="inline-help"><summary aria-label="About the activity trend">?</summary><div class="help-popover">Counts use the workflow's record date, before pagination. The latest 14 dates with records are shown; missing dates are not inferred as zero.</div></details></div><div id="trend-chart" class="analytics-content" aria-live="polite"></div></div>
-          <div class="chart-panel"><div class="chart-heading"><h3>Category comparison</h3><details class="inline-help"><summary aria-label="About the category heatmap">?</summary><div class="help-popover">Counts compare the categories displayed in the two charts above. Darker cells have more records; other categories are omitted.</div></details></div><div id="heatmap-chart" class="analytics-content" aria-live="polite"></div></div>
+          <div class="chart-panel"><div class="chart-heading"><h3>Category comparison</h3><details class="inline-help"><summary aria-label="About the category comparison">?</summary><div class="help-popover">Counts compare the categories displayed in the two charts above. Darker cells or larger bubbles have more records; other categories are omitted.</div></details></div><div id="heatmap-chart" class="analytics-content" aria-live="polite"></div></div>
         </div>
         <p id="chart-description" class="summary-note"></p>
       </section>
@@ -88,13 +88,14 @@
         </div>
         <nav class="awc-jump" aria-label="AWC page sections">
           <a href="#awc-architecture">Architecture</a>
+          <a href="#awc-figures">Figures</a>
           <a href="#awc-setup">Setup</a>
           <a href="#awc-docs">Documentation</a>
           <a href="#awc-connections">Service status</a>
         </nav>
         <section id="awc-architecture" class="awc-section" aria-labelledby="awc-architecture-title">
           <h3 id="awc-architecture-title">Banking use case architecture</h3>
-          <p>Generated banking data is ingested, stored and cataloged so people can explore it through a dashboard or this separate web app.</p>
+          <p>The reference blueprint generates synthetic banking data, then ingests and catalogs it for exploration. The app can also read compatible existing tables without running the generator or ingestion flow.</p>
           <ol class="awc-flow">
             <li><strong>Generate</strong><span>Project Axon example data</span></li>
             <li><strong>Ingest</strong><span>DataFlow / NiFi</span></li>
@@ -103,6 +104,13 @@
             <li><strong>Explore</strong><span>Banking Analytics or separate CDV dashboards</span></li>
           </ol>
           <p class="awc-explanation"><strong>Web app:</strong> browser → local Python server → authenticated read-only Trino queries. The server holds credentials; the browser does not receive them. CDV has independent filters. Optional Spark / Airflow summaries and CDV AI Visual are separate from this app.</p>
+          <p class="awc-explanation"><strong>Access and governance:</strong> the server normally exchanges an AWC access key for a token; a direct JWT is an alternative. AWS IAM governs applicable S3/Glue identities, while Ranger policies may govern access in the deployment. Neither an endpoint response nor this page verifies all permissions.</p>
+          <p class="awc-explanation"><strong>Blueprint extras:</strong> Data Explorer prepares and explores tables; Data Engineering (Spark) builds the call-center summary and Workflow Orchestrator (Airflow) schedules it. Data Visualization, AI Registry and AI Inference support a separate dashboard and AI Visual. These are not required to run this web app against compatible tables.</p>
+        </section>
+        <section id="awc-figures" class="awc-section" aria-labelledby="awc-figures-title">
+          <h3 id="awc-figures-title">Where the figures come from</h3>
+          <p>In Live Trino mode, each workflow queries its configured Glue tables through Lakehouse Engine. Filters apply before pagination; the two distributions show up to eight categories, and shares use only those displayed. Activity shows up to 14 dates with records, without filling missing dates. The comparison uses the displayed category pairs. Counts are workflow rows, not financial totals; campaign rows can include joins and need not be distinct campaigns.</p>
+          <p class="awc-explanation">Sample mode uses bundled illustrative records and makes no live query. Different live queries can observe changes at different times. The fetch timestamp marks a browser snapshot, not an ingestion watermark; use <strong>Refresh data</strong> to request fresh results.</p>
         </section>
         <section id="awc-setup" class="awc-section" aria-labelledby="awc-setup-title">
           <h3 id="awc-setup-title">Set up the use case and web app</h3>
@@ -123,7 +131,7 @@
           <p class="awc-explanation">Service cards link to configured endpoint origins when available. They may not open a service console; sign in using your organization's approved method.</p>
         </section>
         <section id="awc-connections" aria-labelledby="awc-connections-title">
-        <div class="awc-connection-heading"><h3 id="awc-connections-title">Service status</h3><p>AWS Glue and S3 are external services, not AWC engines.</p></div>
+        <div class="awc-connection-heading"><h3 id="awc-connections-title">Blueprint components and checks</h3><p>The generator, local app, AWS IAM, Glue and S3 are not AWC engines. Inclusion does not establish that a component is deployed or required by this app.</p></div>
         <p id="awc-notice" class="awc-notice" role="status"></p>
         <div class="awc-key"><strong>Understand the checks</strong><span>Verified = authenticated customer-table read. Reachable = HTTP response only, not an integration test. A missing check URL does not mean the service is absent.</span></div>
         <div id="awc-services" class="awc-services" aria-live="polite"></div>

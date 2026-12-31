@@ -46,24 +46,33 @@ test("separates source, workflow, filters, sorting, pages and detail IDs", async
   assert.equal(calls, 8);
 });
 
-test("expires after 60 seconds and does not cache failures or partial results", async () => {
+test("reuses a successful snapshot after a long interval and retains its fetch time", async () => {
+  let calls = 0;
+  const c = client(async () => { calls++; return response(); });
+  const params = {source: "trino", workflow: "service"};
+  const first = await c.get("/api/workflow", params);
+  c.advance(24 * 60 * 60 * 1000);
+  const reused = await c.get("/api/workflow", params);
+  assert.equal(calls, 1);
+  assert.equal(reused.fetchedAt, first.fetchedAt);
+  assert.equal(reused.reused, true);
+});
+
+test("does not cache failed or partially unavailable results", async () => {
   let calls = 0;
   let payload = {source: "trino"};
-  let ok = true;
+  let ok = false;
   const c = client(async () => { calls++; return response(payload, ok); });
   const params = {source: "trino", workflow: "service"};
-  await c.get("/api/workflow", params);
-  c.advance(60_000);
-  await c.get("/api/workflow", params);
-  assert.equal(calls, 2);
-  c.advance(60_000);
-  ok = false;
   await assert.rejects(c.get("/api/workflow", params));
   ok = true;
   payload = {analytics_errors: {trend: "Unavailable"}};
   await c.get("/api/workflow", params);
+  payload = {section_errors: {calls: "Unavailable"}};
+  await c.get("/api/details", params);
   payload = {source: "trino"};
   await c.get("/api/workflow", params);
+  await c.get("/api/details", params);
   assert.equal(calls, 5);
 });
 
@@ -112,4 +121,75 @@ test("bounds the cache and retries synchronous network failures", async () => {
   assert.equal(vm.runInContext("requestCache.size", c.context), 40);
   await c.get("/api/workflow", params);
   assert.equal(calls, 43);
+});
+
+test("evicts the least recently used entry rather than a revisited snapshot", async () => {
+  let calls = 0;
+  const c = client(async () => { calls++; return response(); });
+  const params = {source: "trino", workflow: "service"};
+  for (let page = 0; page < 40; page++) await c.get("/api/workflow", {...params, page});
+  await c.get("/api/workflow", {...params, page: 0});
+  await c.get("/api/workflow", {...params, page: 40});
+  await c.get("/api/workflow", {...params, page: 0});
+  assert.equal(calls, 41);
+  await c.get("/api/workflow", {...params, page: 1});
+  assert.equal(calls, 42);
+});
+
+test("alternate visuals preserve counts, time spacing and accessible text", () => {
+  function node(tag) {
+    const classes = new Set();
+    return {
+      tag, className: "", textContent: "", children: [], style: {}, attributes: {},
+      classList: {
+        add: (value) => classes.add(value),
+        toggle: (value, enabled) => enabled ? classes.add(value) : classes.delete(value),
+        contains: (value) => classes.has(value),
+      },
+      setAttribute(key, value) { this.attributes[key] = String(value); },
+      append(...children) { this.children.push(...children); },
+      replaceChildren(...children) { this.children = children; },
+    };
+  }
+  const elements = Object.fromEntries([
+    "total-count", "chart", "secondary-chart", "trend-chart", "heatmap-chart",
+    "share-view", "category-view", "activity-view", "comparison-view",
+  ].map((id) => [id, node(id)]));
+  elements["share-view"].value = "stacked";
+  elements["category-view"].value = "lollipop";
+  elements["activity-view"].value = "columns";
+  elements["comparison-view"].value = "bubble";
+  const document = {
+    body: {dataset: {defaultSource: "sample"}},
+    getElementById: (id) => elements[id],
+    createElement: node,
+    createElementNS(namespace, tag) { return {...node(tag), namespaceURI: namespace}; },
+  };
+  const context = vm.createContext({document, URLSearchParams, Date});
+  const source = readFileSync(`${__dirname}/app.js`, "utf8");
+  vm.runInContext(source.slice(0, source.indexOf("function labelRecord(")), context);
+  context.renderChart({
+    total: 4,
+    chart: [{label: "A", value: 3}, {label: "B", value: 1}],
+    secondary_chart: [{label: "X", value: 4}, {label: "Y", value: 0}],
+    analytics: {
+      trend: [{day: "2026-01-01", value: 1}, {day: "2026-01-04", value: 3}, {day: "2026-01-10", value: 4}],
+      heatmap: [{category: "A", series: "X", value: 3}, {category: "B", series: "X", value: 1}],
+    },
+  });
+  const find = (root, predicate) => [root, ...root.children.flatMap((child) => find(child, predicate))].filter(predicate);
+  const byClass = (root, name) => find(root, (item) => item.className.split(" ").includes(name));
+  const segments = byClass(elements.chart, "share-stack-part");
+  assert.deepEqual(segments.map((item) => item.style.width), ["75%", "25%"]);
+  assert.deepEqual(byClass(elements.chart, "legend-value").map((item) => item.textContent), ["3 · 75.0%", "1 · 25.0%"]);
+  assert.equal(elements["secondary-chart"].classList.contains("lollipop-chart"), true);
+  assert.deepEqual(byClass(elements["secondary-chart"], "bar-value").map((item) => item.textContent), ["4", "0"]);
+  const bars = find(elements["trend-chart"], (item) => item.tag === "rect");
+  assert.equal(bars.length, 3);
+  assert.ok(+bars[1].attributes.x - +bars[0].attributes.x < +bars[2].attributes.x - +bars[1].attributes.x);
+  assert.deepEqual(byClass(elements["heatmap-chart"], "bubble-value").map((item) => item.textContent), ["3", "0", "1", "0"]);
+  const bubbles = byClass(elements["heatmap-chart"], "bubble-marker");
+  assert.equal(bubbles.length, 2);
+  assert.ok(parseFloat(bubbles[0].style.width) > parseFloat(bubbles[1].style.width));
+  assert.ok(bubbles.every((item) => item.attributes["aria-hidden"] === "true"));
 });
