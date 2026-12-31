@@ -1055,6 +1055,9 @@ technical copy protection and does not change existing repository licensing.
 
 ## 12. Ranger cross-check for every component
 
+Apache Ranger is not deployed as a service of its own: in AWC it is part of the
+**Unified Data Fabric** service blueprint engine.
+
 Check every row before a demo, **even when a policy already exists**. An existing
 policy may name another user, miss an access type or be disabled. Never widen a
 shared policy to fix this demo; add a scoped one.

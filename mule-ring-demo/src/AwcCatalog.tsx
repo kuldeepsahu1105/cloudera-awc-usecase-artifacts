@@ -161,7 +161,7 @@ const catalog: Entry[] = [
     },
   },
   {
-    name: "Apache Ranger",
+    name: "Unified Data Fabric (Apache Ranger)",
     mule: {
       role: "Authorizes topics, consumer groups and tables",
       asset: "axon-mule-demo-topics, axon-mule-demo-groups",

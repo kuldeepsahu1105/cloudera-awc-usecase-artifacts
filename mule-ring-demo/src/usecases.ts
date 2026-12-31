@@ -71,7 +71,7 @@ export const useCases: UseCase[] = [
       ],
       [
         "Govern",
-        "Apache Ranger",
+        "Unified Data Fabric (Apache Ranger)",
         "Allows topics, groups and tables",
         "Check policies before the demo",
       ],
@@ -275,7 +275,7 @@ export const useCases: UseCase[] = [
       ],
       [
         "Govern",
-        "Apache Ranger",
+        "Unified Data Fabric (Apache Ranger)",
         "Controls Data Visualization and table access",
         "Check policies before the demo",
       ],
@@ -412,6 +412,6 @@ export const consoleNames: Record<string, string> = {
   harmony: "Harmony Catalog API",
   agent: "Agent Studio",
   graph: "PuppyGraph",
-  ranger: "Ranger",
+  ranger: "Ranger (Unified Data Fabric)",
   dataviz: "Data Visualization",
 };
