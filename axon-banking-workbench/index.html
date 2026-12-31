@@ -27,6 +27,7 @@
         <button class="nav-item" data-workflow="transactions" aria-label="Transactions"><span class="nav-icon">⇄</span><span class="nav-label">Transactions<small class="nav-description">Recorded account activity</small></span></button>
         <button class="nav-item" data-workflow="campaigns" aria-label="Campaigns"><span class="nav-icon">◈</span><span class="nav-label">Campaigns<small class="nav-description">Campaign &amp; seasonal context</small></span></button>
         <button class="nav-item" data-workflow="operations" aria-label="Branch operations"><span class="nav-icon">▤</span><span class="nav-label">Branch operations<small class="nav-description">Daily records &amp; branch tasks</small></span></button>
+        <button class="nav-item" data-workflow="awc" aria-label="AWC services"><span class="nav-icon">◇</span><span class="nav-label">AWC services<small class="nav-description">Connections &amp; integration</small></span></button>
       </nav>
       <div class="sidebar-bottom"><span class="sidebar-dot"></span><span>Created by Partner SE Team<br><small>Kuldeep Sahu and CoE Team<br>Read-only · Project Axon</small></span></div>
     </aside>
@@ -42,6 +43,7 @@
         <details class="inline-help"><summary aria-label="About data sources">?</summary><div class="help-popover">Live Trino uses the configured connection. Sample demo uses illustrative data; there is no automatic fallback.</div></details>
       </div>
       <div id="notice" class="notice" role="status"><span class="notice-dot"></span><span>Loading Banking Analytics data…</span></div>
+      <div id="workflow-view">
       <form id="filters" class="filters">
         <label>Search <input id="filter-search" type="search" maxlength="120" placeholder="Search records"></label>
         <label id="branch-filter">Branch ID <input id="filter-branch" type="number" min="0" max="999999999" placeholder="All branches"></label>
@@ -77,6 +79,16 @@
           <div class="pagination"><button id="previous" type="button" class="refresh">Previous</button><span id="page-label"></span><button id="next" type="button" class="refresh">Next</button></div>
         </div>
         <div class="detail-pane" id="detail" role="region" aria-label="Selected record details" aria-live="polite"></div>
+      </section>
+      </div>
+      <section id="awc-view" class="awc-view" hidden aria-labelledby="awc-heading">
+        <div class="awc-intro">
+          <div><h2 id="awc-heading">Axon service connections</h2><p>Explore the blueprint services, their roles and what this app can verify. AWS Glue and S3 are external services, not AWC engines.</p></div>
+          <button id="awc-refresh" type="button" class="refresh">Refresh connections</button>
+        </div>
+        <p id="awc-notice" class="awc-notice" role="status"></p>
+        <div class="awc-key"><strong>Understand the checks</strong><span>Verified = authenticated customer-table read. Reachable = HTTP response only, not an integration test. A missing check URL does not mean the service is absent.</span></div>
+        <div id="awc-services" class="awc-services" aria-live="polite"></div>
       </section>
       <footer class="app-attribution">Created by <strong>Partner SE Team</strong> — Kuldeep Sahu and CoE Team</footer>
     </main>

@@ -121,6 +121,34 @@ The backend exchanges the access key at the console's `/api/v1/auth/access-keys/
 
 Use protected environment injection instead of `.env` when available. Never embed credentials in browser assets or URLs. Do not use another team's private runtime files as setup prerequisites.
 
+## AWC service status and authorization
+
+The **AWC services** navigation item inventories DataFlow, storage, Glue, Lakehouse Engine, Data Explorer, Data Engineering, Workflow Orchestrator, Data Visualization, AI Registry, AI Inference and Ranger. S3 and AWS Glue are external AWS services; COS/Ozone is an alternative object store. The app displays their blueprint role and repository asset; inclusion does **not** mean your environment deployed them or that this app invokes them.
+
+Select **Live Trino** and open the tab or select **Refresh connections**:
+
+- **Verified** means an authenticated read of `glue.core_banking_db.customer` succeeded, including if the table has no rows. It does not verify other tables, ingestion, CDV, AI or the whole pipeline.
+- **Reachable** means a configured HTTPS check URL returned HTTP 2xx to a GET. This is only an HTTP response: it does not prove service identity, deployment, workload or integration. The app says whether that request used its optional bearer token; it does not send the AWC access-key secret, Trino token or cookies to these URLs.
+- **Not configured** means a check URL or necessary Trino connection configuration is missing, not that the service itself is absent. **Blocked** includes a failed check and its limited reason. Configure appropriate endpoints and review server logs; redirects, including sign-in redirects, are not treated as success.
+- **Not checked by app** is used in **Sample demo** mode: live checks are not made or displayed. Each attempted check has a timestamp. Check again after deployment changes.
+
+Optional endpoint settings are in `.env.example`: `AWC_STATUS_DATAFLOW_URL`, `AWC_STATUS_STORAGE_URL`, `AWC_STATUS_GLUE_URL`, `AWC_STATUS_EXPLORER_URL`, `AWC_STATUS_ENGINEERING_URL`, `AWC_STATUS_ORCHESTRATOR_URL`, `AWC_STATUS_VISUALIZATION_URL`, `AWC_STATUS_REGISTRY_URL`, `AWC_STATUS_INFERENCE_URL` and `AWC_STATUS_RANGER_URL`. Set only trusted endpoints the administrator approves for **read-only GET** checks. Each must be an HTTPS URL without user info, query or fragment; never put credentials in the URL. For a service that supports bearer authentication, its corresponding optional `_TOKEN` variable (for example `AWC_STATUS_DATAFLOW_TOKEN`) sends that token only to its own configured URL. Protect and renew these tokens yourself; the app does not infer a token for an endpoint or refresh these tokens. AWC's CA bundle applies to these checks, and they do not follow redirects. An endpoint that requires another authentication method may show **Blocked** even when the service works. Do not expose a protected endpoint simply to make this indicator green. Restart the backend after changes.
+
+### Ranger and cloud-permission cross-check
+
+**Cross-check even existing policies** with the platform owner. Exact service names, identity mappings, policy resources, permission labels, denies and inheritance depend on the target deployment. The access-key identity must map to the intended `TRINO_USER`; console login or a token alone does not grant data access. The last documented lab successfully exercised live app workflows with access-key authentication; its exact policies and your environment's grants have **not** been independently verified by this tab.
+
+| Scope | Principal and access to cross-check | Where / how to check |
+| --- | --- | --- |
+| Banking app / Lakehouse Engine | The mapped app/Trino user or approved group needs catalog/schema visibility and **SELECT/read** on every table and column used by the five workflows and related details. Use the complete [table list](../README.md#1-prepare-project-axon-on-awc), including `glue.core_banking_db."transaction"` and `glue.callcenter_data_s3.callcenter_interaction`. No app write privilege is required. | In Ranger **Access Manager → Resource Based Policies**, select the actual Trino/Lakehouse service; inspect matching catalog/database/table/column resource policies, assigned user/groups, read permission, enabled state, denies and audit. Service definitions vary: use the installed service's actual permission names. Run the read-only workflow and details checks below as the same user; a single customer-table check is insufficient. |
+| Data Visualization | Dashboard users/groups and the CDV service identities need the deployment-appropriate Data Connection, System, Dataset and Collection permissions. The reference blueprint's four policies are `connection`, `connection_2`, `dashboards`, `collections`. | In Ranger select the **Data Visualization** service and inspect each policy's principal, resources, permissions, enabled state and audit. [Blueprint step 8](../../README.md#step-8-configure-apache-ranger-policies-for-data-visualization) shows its wildcard / Select All example; do not copy broad grants blindly—scope them to approved resources and operations. Also check the CDV-to-Trino identity's table read policies above. |
+| DataFlow → S3/COS | The DataFlow processor's storage identity needs the approved bucket/prefix operations needed for ingestion, including writes. | Check the processor's configured identity and actual S3 IAM/bucket policy or COS/Ozone access controls, and Ranger storage policies **only if** your deployment enforces them. Confirm generated files reach the intended prefix. |
+| Lakehouse → Glue and storage | The Lakehouse connector's service identity needs Glue catalog/database/table/partition metadata reads and storage bucket/prefix listing and object reads. | Review connector identity and AWS IAM/Glue resource policies plus S3 bucket policy, or equivalent COS permissions; check Ranger catalog/table rules where enforced. Execute representative reads as the app identity. |
+| Optional Spark summary job | The CDE compute node role needs the documented Glue metadata and S3 operations on the job's intended database/bucket. | Inspect the actual CDE node role and scoped policy against [`CDE/cde_node_role_policy.json`](../../CDE/cde_node_role_policy.json); the reference includes S3 read/write/delete and Glue table/partition operations, not just reads. Narrow it to approved resources and test in an isolated environment. Check Ranger rules as applicable. |
+| Optional orchestration and AI Visual | The Workflow Orchestrator identity needs approved permission to invoke the configured CDE job; CDV needs an authorized connection to the deployed AI inference model. | Inspect each service's connection and role/identity grants, plus Ranger policy if that service is governed by Ranger. Verify an actual authorized job invocation or AI Visual request, not just endpoint reachability. |
+
+Ranger policy configuration does not replace S3/COS, Glue, IAM, network or service-specific authorization. Ask an authorized administrator to make changes; this app never creates policies. Do not include credentials or personal data in validation evidence.
+
 ## Verify the integration
 
 With the live server running, check every workflow:
@@ -155,6 +183,7 @@ The server listens only on localhost and has no application-user authentication.
 | `GET /` | Browser app; initial selected source comes from server configuration |
 | `GET /api/workflow` | Filtered count, charts, analytics and a page of workflow rows |
 | `GET /api/details` | Related-record sections for a selected workflow identifier |
+| `GET /api/awc-status?source=trino` | Explicit, bounded service checks described above; use `source=sample` to avoid live checks |
 | `GET /api/workbench` | Older aggregate endpoint; current UI uses the workflow API |
 
 For `/api/workflow`, pass `workflow=service|customers|transactions|campaigns|operations`. Optional parameters:

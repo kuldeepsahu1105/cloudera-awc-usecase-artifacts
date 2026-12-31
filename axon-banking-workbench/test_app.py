@@ -6,11 +6,81 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from urllib.error import HTTPError
 from unittest.mock import MagicMock, patch
 
 import app
 import auth
+import awc_status
 import workflows
+
+
+class AWCStatusTests(unittest.TestCase):
+    def test_sample_never_checks_live_services_and_lists_all_blueprint_stages(self):
+        with patch.object(awc_status, "_check_url") as url_check, patch.object(awc_status, "_check_lakehouse") as trino_check:
+            data = awc_status.statuses("sample")
+        self.assertEqual(len(data["services"]), 11)
+        self.assertEqual({row["status"] for row in data["services"]}, {"Not checked by app"})
+        self.assertEqual({row["id"] for row in data["services"]}, {service[0] for service in awc_status.SERVICES})
+        url_check.assert_not_called()
+        trino_check.assert_not_called()
+        with self.assertRaises(ValueError):
+            awc_status.statuses("unknown")
+
+    def test_trino_status_requires_configuration_and_a_real_table_query(self):
+        service = next(item for item in awc_status.SERVICES if item[0] == "lakehouse")
+        with patch.dict(os.environ, {}, clear=True), patch.object(workflows, "connection") as connect:
+            self.assertEqual(awc_status._check_lakehouse(service)["status"], "Not configured")
+            connect.assert_not_called()
+        env = {"TRINO_HOST": "trino.example", "TRINO_USER": "analyst", "AXON_AUTH_MODE": "jwt", "TRINO_TOKEN": "private"}
+        connection = MagicMock()
+        with patch.dict(os.environ, env, clear=True), patch.object(workflows, "connection", return_value=connection):
+            result = awc_status._check_lakehouse(service)
+        self.assertEqual(result["status"], "Verified")
+        self.assertTrue(result["checked_at"])
+        connection.cursor.return_value.execute.assert_called_once_with("SELECT customer_id FROM glue.core_banking_db.customer LIMIT 1")
+        connection.cursor.return_value.close.assert_called_once()
+        connection.close.assert_called_once()
+        connection = MagicMock()
+        connection.cursor.return_value.execute.side_effect = RuntimeError("private token")
+        with patch.dict(os.environ, env, clear=True), patch.object(workflows, "connection", return_value=connection), self.assertLogs("axon-workbench"):
+            result = awc_status._check_lakehouse(service)
+        self.assertEqual(result["status"], "Blocked")
+        self.assertNotIn("private", result["detail"])
+        connection.close.assert_called_once()
+
+    def test_endpoint_checks_are_explicit_uncredentialed_and_do_not_follow_redirects(self):
+        service = awc_status.SERVICES[0]
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(awc_status._check_url(service)["status"], "Not configured")
+        for invalid in ("http://example.test/health", "https://user:secret@example.test/", "https://example.test/?key=secret", "https://[bad"):
+            with self.subTest(url=invalid), patch.dict(os.environ, {service[4]: invalid}, clear=True):
+                result = awc_status._check_url(service)
+                self.assertEqual(result["status"], "Blocked")
+                self.assertNotIn("secret", result["detail"])
+        response = MagicMock()
+        response.status = 200
+        opener = MagicMock()
+        opener.open.return_value.__enter__.return_value = response
+        with patch.dict(os.environ, {service[4]: "https://example.test/health"}, clear=True), patch.object(awc_status, "build_opener", return_value=opener) as builder:
+            result = awc_status._check_url(service)
+        self.assertEqual(result["status"], "Reachable")
+        self.assertTrue(result["checked_at"])
+        self.assertTrue(any(isinstance(handler, auth.NoRedirect) for handler in builder.call_args.args))
+        request = opener.open.call_args.args[0]
+        self.assertIsNone(request.get_header("Authorization"))
+        self.assertIsNone(request.get_header("Cookie"))
+        self.assertIn("workload", result["detail"])
+        with patch.dict(os.environ, {service[4]: "https://example.test/health", "AWC_STATUS_DATAFLOW_TOKEN": "private-token"}, clear=True), patch.object(awc_status, "build_opener", return_value=opener):
+            result = awc_status._check_url(service)
+        self.assertIn("with bearer token", result["detail"])
+        self.assertEqual(opener.open.call_args.args[0].get_header("Authorization"), "Bearer private-token")
+        self.assertNotIn("private-token", str(result))
+        opener.open.side_effect = HTTPError("https://example.test/health", 403, "Forbidden", {}, None)
+        with patch.dict(os.environ, {service[4]: "https://example.test/health"}, clear=True), patch.object(awc_status, "build_opener", return_value=opener):
+            result = awc_status._check_url(service)
+        self.assertEqual(result["status"], "Blocked")
+        self.assertIn("HTTP 403", result["detail"])
 
 
 class ConfigurationTests(unittest.TestCase):

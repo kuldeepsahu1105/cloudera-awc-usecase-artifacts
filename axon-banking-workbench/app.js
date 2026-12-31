@@ -14,7 +14,7 @@ const columns = {
   campaigns: [{key: "name", title: "Campaign", field: "campaignname"}, {key: "channel", title: "Channel", field: "channel"}, {key: "season", title: "Season", field: "seasonname"}, {key: "budget", title: "Budget", field: "budget"}, {key: "status", title: "Status", field: "status"}, {key: "date", title: "Start date", field: "startdate"}],
   operations: [{key: "branch", title: "Branch", value: (r) => branchLabel(r)}, {key: "customers", title: "Customers served", field: "customers_served"}, {key: "transactions", title: "Transactions processed", field: "transactions_processed"}, {key: "staff", title: "Staff", field: "staff_count"}, {key: "date", title: "Date", field: "operation_date"}],
 };
-const state = {workflow: "service", source: document.body.dataset.defaultSource, data: null, selected: null, filters: {}, page: 0, sort: "date", direction: "desc", listVersion: 0, detailVersion: 0};
+const state = {workflow: "service", view: "workflow", source: document.body.dataset.defaultSource, data: null, selected: null, filters: {}, page: 0, sort: "date", direction: "desc", listVersion: 0, detailVersion: 0, awcVersion: 0};
 const requestCache = new Map();
 const CACHE_TTL = 60_000;
 const CACHE_LIMIT = 40;
@@ -414,7 +414,26 @@ async function renderDetail(row) {
 }
 
 function switchWorkflow(workflow, search = "") {
-  if (workflow === state.workflow && !search && state.data) return;
+  if (workflow === "awc") {
+    showAWC();
+    return;
+  }
+  if (workflow === state.workflow && !search && state.data && state.view === "workflow") return;
+  const returning = state.view === "awc" && workflow === state.workflow && !search;
+  state.view = "workflow";
+  ++state.awcVersion;
+  $("workflow-view").hidden = false;
+  $("awc-view").hidden = true;
+  $("notice").hidden = false;
+  $("refresh").hidden = false;
+  if (returning) {
+    const config = configs[workflow];
+    $("page-title").textContent = config.title;
+    $("page-description").textContent = config.description;
+    selectNav(workflow);
+    load();
+    return;
+  }
   state.workflow = workflow;
   state.page = 0;
   state.sort = "date";
@@ -436,13 +455,79 @@ function switchWorkflow(workflow, search = "") {
     : workflow === "operations" ? "Dates show the eight most frequent operation dates, not a chronological trend." : "Counts reflect the selected workflow and filters, not CDV dashboard filters.";
   $("branch-filter").hidden = !config.branch;
   $("status-filter").hidden = !config.status;
+  selectNav(workflow);
+  load();
+}
+
+function selectNav(workflow) {
   document.querySelectorAll(".nav-item").forEach((button) => {
     const active = button.dataset.workflow === workflow;
     button.classList.toggle("active", active);
     if (active) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
-  load();
+}
+
+function showAWC() {
+  if (state.view === "awc") return;
+  state.view = "awc";
+  ++state.listVersion;
+  ++state.detailVersion;
+  $("workflow-view").hidden = true;
+  $("awc-view").hidden = false;
+  $("notice").hidden = true;
+  $("refresh").hidden = true;
+  $("page-title").textContent = "AWC services";
+  $("page-description").textContent = "Understand the services behind Project Axon and check their connection status.";
+  $("source").className = "source";
+  $("source").textContent = state.source === "sample" ? "●  Sample demo" : "●  Live checks";
+  selectNav("awc");
+  loadAWC();
+}
+
+async function loadAWC() {
+  const version = ++state.awcVersion;
+  const source = state.source || "trino";
+  const refresh = $("awc-refresh");
+  refresh.disabled = true;
+  $("awc-notice").textContent = source === "sample"
+    ? "Sample mode: live service checks are disabled."
+    : "Checking configured services. This does not verify the entire pipeline.";
+  $("awc-services").replaceChildren(el("p", "awc-loading", "Loading service status…"));
+  try {
+    const response = await fetch(`/api/awc-status?${new URLSearchParams({source})}`, {cache: "no-store"});
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "Unable to check services.");
+    if (version !== state.awcVersion || state.view !== "awc" || source !== state.source) return;
+    $("awc-notice").textContent = source === "sample"
+      ? "Sample mode: live service checks are disabled. Switch to Live Trino to check configured services."
+      : "Status reflects only the check described for each service. Refresh to check again.";
+    const list = $("awc-services");
+    list.replaceChildren();
+    for (const service of payload.services) {
+      const row = el("article", "awc-service");
+      const top = el("div", "awc-service-top");
+      const title = el("h3", "", service.name);
+      const badge = el("span", `awc-status ${service.status === "Verified" ? "verified" : service.status === "Blocked" ? "blocked" : ""}`, service.status);
+      top.append(title, badge);
+      const metadata = el("p", "awc-asset", `Repository assets: ${service.asset}`);
+      const detail = el("p", "awc-detail", service.detail);
+      if (service.checked_at) {
+        const time = el("time", "awc-time", `Checked ${new Date(service.checked_at).toLocaleString()}`);
+        time.dateTime = service.checked_at;
+        row.append(top, el("p", "awc-role", service.role), metadata, detail, time);
+      } else {
+        row.append(top, el("p", "awc-role", service.role), metadata, detail);
+      }
+      list.append(row);
+    }
+  } catch (error) {
+    if (version !== state.awcVersion || state.view !== "awc") return;
+    $("awc-notice").textContent = `Service checks unavailable: ${text(error.message)}`;
+    $("awc-services").replaceChildren();
+  } finally {
+    if (version === state.awcVersion) refresh.disabled = false;
+  }
 }
 
 async function load() {
@@ -505,7 +590,11 @@ for (const source of ["trino", "sample"]) {
     state.source = source;
     state.page = 0;
     updateSourceButtons();
-    load();
+    if (state.view === "awc") {
+      $("source").className = "source";
+      $("source").textContent = source === "sample" ? "●  Sample demo" : "●  Live checks";
+      loadAWC();
+    } else load();
   });
 }
 document.querySelectorAll(".nav-item").forEach((button) => button.addEventListener("click", () => switchWorkflow(button.dataset.workflow)));
@@ -530,6 +619,7 @@ $("refresh").addEventListener("click", () => {
   invalidateWorkflowCache();
   load();
 });
+$("awc-refresh").addEventListener("click", loadAWC);
 for (const id of ["share-view", "category-view", "activity-view", "comparison-view"]) {
   $(id).addEventListener("change", () => { if (state.data) renderChart(state.data); });
 }

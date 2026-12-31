@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 from dotenv import load_dotenv
 
 import workflows
+import awc_status
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger("axon-workbench")
@@ -94,6 +95,19 @@ def load_data():
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         request = urlsplit(self.path)
+        if request.path == "/api/awc-status":
+            try:
+                parsed = parse_qs(request.query, keep_blank_values=True, max_num_fields=1)
+                if set(parsed) != {"source"} or len(parsed["source"]) != 1:
+                    raise ValueError("Select exactly one data source")
+                result = awc_status.statuses(parsed["source"][0])
+                self.send_json(200, result)
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+            except Exception:
+                LOG.exception("Unable to check AWC services")
+                self.send_json(503, {"error": "Service checks unavailable. Check server logs and retry."})
+            return
         if request.path in ("/api/workflow", "/api/details"):
             try:
                 parsed = parse_qs(request.query, keep_blank_values=True, max_num_fields=12)
