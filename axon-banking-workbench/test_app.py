@@ -293,6 +293,16 @@ class AWCStatusTests(unittest.TestCase):
             self.assertEqual(result["status"], expected)
             self.assertNotIn("originalUrl", str(result))
             self.assertNotIn("secret", str(result))
+        opener.open.reset_mock()
+        home = MagicMock()
+        home.__enter__.return_value.status = 200
+        opener.open.side_effect = [HTTPError("https://example.test/", 302, "Found", {"Location": "/hue"}, None), home]
+        with patch.dict(os.environ, {service[4]: "https://example.test/", "AWC_STATUS_DATAFLOW_TOKEN": "private-token"}, clear=True), \
+                patch.object(awc_status, "build_opener", return_value=opener):
+            result = awc_status._check_url(service)
+        self.assertEqual(result["status"], "Reachable")
+        followed = opener.open.call_args.args[0]
+        self.assertEqual((followed.full_url, followed.get_header("Authorization")), ("https://example.test/hue", "Bearer private-token"))
         self.assertIn("to path /moved;", result["detail"])
 
 

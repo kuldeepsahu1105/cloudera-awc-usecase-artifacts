@@ -7,7 +7,7 @@ import ssl
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPSHandler, Request, build_opener
 
 import auth
@@ -15,6 +15,7 @@ import awc_resources
 import workflows
 
 LOG = logging.getLogger("axon-workbench")
+SIGN_IN_PATH = re.compile(r"sso|login|signin|oauth|saml", re.IGNORECASE)
 
 # An endpoint proves only that the configured URL responded; it does not verify
 # an engine identity, deployment, workload or integration.
@@ -155,16 +156,29 @@ def _check_url(service):
             token = auth.access_token()
         if token:
             headers["Authorization"] = f"Bearer {token}"
-        with opener.open(Request(url, headers=headers), timeout=5) as response:
-            if not 200 <= response.status < 300:
-                return _result(service, "Blocked", f"Check URL returned HTTP {response.status}.", checked_at)
+        # Follow a few same-host redirects (e.g. "/" to the app's home page) so the token never leaves the configured host.
+        for hop in range(4):
+            try:
+                with opener.open(Request(url, headers=headers), timeout=5) as response:
+                    if not 200 <= response.status < 300:
+                        return _result(service, "Blocked", f"Check URL returned HTTP {response.status}.", checked_at)
+                break
+            except HTTPError as exc:
+                location = (exc.headers or {}).get("Location", "")
+                target = urlsplit(urljoin(url, location))
+                if (hop == 3 or exc.code not in (301, 302, 303, 307, 308) or not location
+                        or (target.scheme, target.netloc) != (parsed.scheme, parsed.netloc)
+                        or SIGN_IN_PATH.search(target.path)):
+                    raise
+                exc.close()
+                url = target.geturl()
         auth_label = "HTTP response with bearer token" if token else "Unauthenticated HTTP response"
         return _result(service, "Reachable", f"{auth_label} only; token acceptance, service identity and workload are not verified.", checked_at)
     except HTTPError as exc:
         try:
             target = urlsplit((exc.headers or {}).get("Location", ""))
             redirect = exc.code in (301, 302, 303, 307, 308)
-            if redirect and re.search(r"sso|login|signin|oauth|saml", target.path.lower()):
+            if redirect and SIGN_IN_PATH.search(target.path):
                 return _result(service, "Sign-in required", f"Check URL redirected to single sign-on (HTTP {exc.code}); "
                                "the service was not checked.", checked_at)
             # Path only: host, query and ";" parameters can carry session data.
