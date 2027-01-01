@@ -41,8 +41,8 @@ class AWCStatusTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True), patch.object(awc_status, "_check_url") as url_check, \
                 patch.object(awc_status, "_check_lakehouse") as trino_check:
             data = awc_status.statuses("trino")
-        unprobed = [row for row in data["services"] if row["id"] in {"generator", "app", "identity", "iam"}]
-        self.assertEqual(len(unprobed), 4)
+        unprobed = [row for row in data["services"] if row["id"] in {"generator", "iam"}]
+        self.assertEqual(len(unprobed), 2)
         self.assertEqual({row["status"] for row in unprobed}, {"Not checked by app"})
         self.assertTrue(all(row["endpoint_url"] is None for row in unprobed))
         self.assertEqual(url_check.call_count, 11)
@@ -264,12 +264,12 @@ class AWCStatusTests(unittest.TestCase):
         with patch.dict(os.environ, {service[4]: "https://example.test/health", "AWC_STATUS_DATAFLOW_TOKEN": "private-token"}, clear=True), patch.object(awc_status, "build_opener", return_value=opener):
             result = awc_status._check_url(service)
         self.assertIn("with bearer token", result["detail"])
-        self.assertEqual(opener.open.call_args.args[0].get_header("Authorization"), "Bearer private-token")
+        self.assertEqual(opener.open.call_args_list[-2].args[0].get_header("Authorization"), "Bearer private-token")
         self.assertNotIn("private-token", str(result))
         with patch.dict(os.environ, {service[4]: "https://example.test/health", "AWC_STATUS_DATAFLOW_TOKEN": "awc"}, clear=True), \
                 patch.object(auth, "access_token", return_value="app-token"), patch.object(awc_status, "build_opener", return_value=opener):
             awc_status._check_url(service)
-        self.assertEqual(opener.open.call_args.args[0].get_header("Authorization"), "Bearer app-token")
+        self.assertEqual(opener.open.call_args_list[-2].args[0].get_header("Authorization"), "Bearer app-token")
 
         page = MagicMock(status=200)
         page.headers.get_content_type.return_value = "text/html"
@@ -297,13 +297,19 @@ class AWCStatusTests(unittest.TestCase):
         opener.open.reset_mock()
         home = MagicMock()
         home.__enter__.return_value.status = 200
-        opener.open.side_effect = [HTTPError("https://example.test/", 302, "Found", {"Location": "/hue"}, None), home]
+        opener.open.side_effect = [HTTPError("https://example.test/", 302, "Found", {"Location": "/hue"}, None), home, home]
         with patch.dict(os.environ, {service[4]: "https://example.test/", "AWC_STATUS_DATAFLOW_TOKEN": "private-token"}, clear=True), \
                 patch.object(awc_status, "build_opener", return_value=opener):
             result = awc_status._check_url(service)
         self.assertEqual(result["status"], "Reachable")
-        followed = opener.open.call_args.args[0]
+        followed = opener.open.call_args_list[-2].args[0]
         self.assertEqual((followed.full_url, followed.get_header("Authorization")), ("https://example.test/hue", "Bearer private-token"))
+        opener.open.side_effect = [home, HTTPError("https://example.test/", 401, "Unauthorized", {}, None)]
+        with patch.dict(os.environ, {service[4]: "https://example.test/", "AWC_STATUS_DATAFLOW_TOKEN": "private-token"}, clear=True), \
+                patch.object(awc_status, "build_opener", return_value=opener):
+            result = awc_status._check_url(service)
+        self.assertEqual(result["status"], "Token accepted")
+        self.assertNotIn("private-token", opener.open.call_args.args[0].get_header("Authorization"))
 
 
 class ConfigurationTests(unittest.TestCase):

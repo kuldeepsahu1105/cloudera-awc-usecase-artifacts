@@ -684,7 +684,7 @@ async function loadAWC({preserve = false} = {}) {
       const row = el("article", "awc-service");
       const top = el("div", "awc-service-top");
       const title = el("h3", "", service.name);
-      const badge = el("span", `awc-status ${["Verified", "Resources listed"].includes(service.status) ? "verified" : service.status === "Blocked" ? "blocked" : ""}`, service.status);
+      const badge = el("span", `awc-status ${["Verified", "Resources listed", "Token accepted"].includes(service.status) ? "verified" : service.status === "Blocked" ? "blocked" : ""}`, service.status);
       top.append(title, badge);
       const metadata = el("p", "awc-asset", `Repository assets: ${service.asset}`);
       const detail = el("p", "awc-detail", service.detail);

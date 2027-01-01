@@ -134,6 +134,21 @@ def _timestamp():
     return datetime.now(timezone.utc).isoformat()
 
 
+def _rejects_token(opener, url):
+    """Control request: a 2xx only proves sign-in if the same address refuses a bogus token."""
+    try:
+        with opener.open(Request(url, headers={"Accept": "*/*", "Authorization": "Bearer invalid-token-control"}), timeout=5):
+            return False
+    except HTTPError as exc:
+        try:
+            target = urlsplit((exc.headers or {}).get("Location", ""))
+            return exc.code in (401, 403) or (300 <= exc.code < 400 and bool(SIGN_IN_PATH.search(target.path)))
+        finally:
+            exc.close()
+    except (URLError, TimeoutError, OSError, ValueError):
+        return False
+
+
 def _check_url(service):
     url = os.environ.get(service[4], "").strip()
     if not url:
@@ -172,6 +187,9 @@ def _check_url(service):
                     raise
                 exc.close()
                 url = target.geturl()
+        if token and _rejects_token(opener, url):
+            return _result(service, "Token accepted", "The service answered the configured bearer token with HTTP 2xx and refused an invalid "
+                           "one, so sign-in works. Queries, dashboards and flows were not run.", checked_at)
         auth_label = "HTTP response with bearer token" if token else "Unauthenticated HTTP response"
         return _result(service, "Reachable", f"{auth_label} only; token acceptance, service identity and workload are not verified.", checked_at)
     except HTTPError as exc:
@@ -255,6 +273,8 @@ def statuses(source):
             return found
         if service[0] == "lakehouse":
             return _check_lakehouse(service)
+        if service[0] == "app":
+            return _result(service, "Verified", "This local server answered the request you just made.", _timestamp())
         if service[4] is None:
             return _result(service, "Not checked by app", "Listed as a dependency; no separate status check is performed.")
         return _check_url(service)
@@ -262,4 +282,9 @@ def statuses(source):
     with ThreadPoolExecutor(max_workers=len(SERVICES)) as pool:
         futures = [pool.submit(check, service) for service in SERVICES]
         results = [future.result() for future in futures]
+    by_id = {result["id"]: result for result in results}
+    if by_id.get("lakehouse", {}).get("status") == "Verified":
+        mode = "direct JWT" if os.environ.get("AXON_AUTH_MODE", "").lower() == "jwt" else "access-key token exchange"
+        by_id["identity"].update(status="Verified", checked_at=by_id["lakehouse"]["checked_at"],
+                                 detail=f"Trino accepted the {mode} sign-in for the customer-table read.")
     return _with_assets(source, results)
