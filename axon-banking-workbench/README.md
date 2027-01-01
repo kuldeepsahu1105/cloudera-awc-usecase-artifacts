@@ -10,7 +10,7 @@ For a complete checkout-to-demo walkthrough, API reference, data onboarding and 
 
 ## Attribution and licensing
 
-The app displays creator attribution in its header, expanded navigation and footer, and includes author metadata. Select the header credit (or **Credits** on narrow screens) to see the full team name without expanding navigation. Keep the creator credit visible in demos and documentation so the team's contribution remains identifiable.
+The app displays creator attribution in its header, expanded navigation and footer, and includes author metadata. Hover over the header credit to see the full team name; keyboard users can activate it with Enter or Space and dismiss it with Escape. On touch devices, tap **Credits**, then tap outside to dismiss it. Keep the creator credit visible in demos and documentation so the team's contribution remains identifiable.
 
 Attribution is not copy protection and can be removed by someone who modifies the source. This repository's existing [Apache License 2.0](../LICENSE) is unchanged; it permits reuse subject to its terms. This branding does not establish exclusive ownership, add access controls or impose new licensing restrictions.
 

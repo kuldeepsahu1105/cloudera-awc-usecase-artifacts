@@ -95,6 +95,35 @@ function invalidateWorkflowCache() {
   }
 }
 
+function setupCreatorCredit(credit) {
+  const trigger = credit.querySelector("summary");
+  let pointerType = "";
+  credit.addEventListener("pointerenter", (event) => {
+    if (event.pointerType === "mouse" || event.pointerType === "pen") credit.open = true;
+  });
+  credit.addEventListener("pointerleave", (event) => {
+    if (event.pointerType === "mouse" || event.pointerType === "pen") credit.open = false;
+  });
+  trigger.addEventListener("pointerdown", (event) => { pointerType = event.pointerType; });
+  trigger.addEventListener("click", (event) => {
+    if (event.detail > 0 && (pointerType === "mouse" || pointerType === "pen")) event.preventDefault();
+    pointerType = "";
+  });
+  credit.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && credit.open) {
+      credit.open = false;
+      trigger.focus();
+      event.preventDefault();
+    }
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (!credit.contains(event.target)) credit.open = false;
+  });
+  document.addEventListener("focusin", (event) => {
+    if (!credit.contains(event.target)) credit.open = false;
+  });
+}
+
 function renderChart(data) {
   $("total-count").textContent = `${data.total.toLocaleString()} matching ${data.total === 1 ? "record" : "records"}`;
   for (const [id, items] of [["chart", data.chart], ["secondary-chart", data.secondary_chart]]) {
@@ -705,6 +734,7 @@ for (const source of ["trino", "sample"]) {
     } else load();
   });
 }
+setupCreatorCredit(document.querySelector(".creator-credit"));
 document.querySelectorAll(".nav-item").forEach((button) => button.addEventListener("click", () => switchWorkflow(button.dataset.workflow)));
 $("sidebar-toggle").addEventListener("click", () => {
   const collapsed = document.querySelector(".shell").classList.toggle("sidebar-collapsed");

@@ -266,3 +266,50 @@ test("returning to the browser refreshes only stale, idle views", () => {
   listener();
   assert.equal(statusLoads, 1);
 });
+
+test("creator credit supports hover, keyboard and touch dismissal", () => {
+  const handlers = () => ({
+    events: {},
+    addEventListener(type, handler) { this.events[type] = handler; },
+    emit(type, event = {}) { this.events[type]?.(event); },
+  });
+  const document = handlers();
+  const trigger = {...handlers(), focus() { this.focused = true; }};
+  const panel = {};
+  const credit = {...handlers(), open: false, querySelector: () => trigger,
+    contains: (target) => target === trigger || target === panel};
+  const context = vm.createContext({document});
+  const source = readFileSync(`${__dirname}/app.js`, "utf8");
+  vm.runInContext(source.slice(source.indexOf("function setupCreatorCredit("),
+    source.indexOf("function renderChart(")), context);
+  context.setupCreatorCredit(credit);
+
+  credit.emit("pointerenter", {pointerType: "mouse"});
+  assert.equal(credit.open, true);
+  trigger.emit("pointerdown", {pointerType: "mouse"});
+  let prevented = false;
+  trigger.emit("click", {detail: 1, preventDefault() { prevented = true; }});
+  assert.equal(prevented, true);
+  assert.equal(credit.open, true);
+  credit.emit("pointerleave", {pointerType: "mouse"});
+  assert.equal(credit.open, false);
+
+  trigger.emit("click", {detail: 0, preventDefault() { throw new Error("keyboard activation blocked"); }});
+  credit.open = true; // Native details activation opens the panel.
+  credit.emit("keydown", {key: "Escape", preventDefault() { prevented = true; }});
+  assert.equal(credit.open, false);
+  assert.equal(trigger.focused, true);
+
+  credit.emit("pointerenter", {pointerType: "touch"});
+  assert.equal(credit.open, false);
+  trigger.emit("pointerdown", {pointerType: "touch"});
+  trigger.emit("click", {detail: 1, preventDefault() { throw new Error("touch activation blocked"); }});
+  credit.open = true; // Native details activation opens the panel.
+  document.emit("pointerdown", {target: panel});
+  assert.equal(credit.open, true);
+  document.emit("pointerdown", {target: {}});
+  assert.equal(credit.open, false);
+  credit.open = true;
+  document.emit("focusin", {target: {}});
+  assert.equal(credit.open, false);
+});
