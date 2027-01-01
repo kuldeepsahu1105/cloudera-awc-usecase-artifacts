@@ -28,7 +28,7 @@ def _item(name, detail=""):
     return {"name": str(name)[:160], "detail": str(detail)[:300]}
 
 
-def _get_json(url, token, body=None, basic=None):
+def _get_json(url, token, body=None, basic=None, query=""):
     parsed = urlsplit(url)
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
             or parsed.query or parsed.fragment):
@@ -44,7 +44,7 @@ def _get_json(url, token, body=None, basic=None):
     if body is not None:
         data = json.dumps(body).encode()
         headers["Content-Type"] = "application/json"
-    with opener.open(Request(url, data=data, headers=headers), timeout=10) as response:
+    with opener.open(Request(f"{url}?{query}" if query else url, data=data, headers=headers), timeout=10) as response:
         body = response.read(BODY_LIMIT + 1)
     if len(body) > BODY_LIMIT:
         raise ValueError("Resource response too large")
@@ -130,21 +130,39 @@ def _inference(base, token):
 def _ranger(base, token):
     user = os.environ.get("AWC_RESOURCES_RANGER_USER", "")
     password = os.environ.get("AWC_RESOURCES_RANGER_PASSWORD", "")
-    services = _get_json(f"{base}/service/public/v2/api/service", token,
+    policies = _get_json(f"{base}/service/public/v2/api/policy", token,
                          basic=(user, password) if user and password else None)
-    items = [_item(service["name"], f"{service.get('type', 'unknown')} policy service · "
-                   f"{'enabled' if service.get('isEnabled') else 'disabled'}") for service in services]
+    # Only names are shown; resources, users and permissions in the policies are discarded.
+    items = [_item(policy["name"], f"{policy.get('service', 'unknown')} · "
+                   f"{'enabled' if policy.get('isEnabled') else 'disabled'}") for policy in policies]
     return items, len(items)
 
 
+def _host(url):
+    parsed = urlsplit(str(url))
+    return f"{parsed.scheme}://{parsed.hostname}" if parsed.scheme == "https" and parsed.hostname else ""
+
+
+def _console(base, _token):
+    """List engine deployments from the AWC console with the app's own AWC token."""
+    engines = _get_json(f"{base}/api/v1/console/engine-deployments", auth.access_token(), query="limit=100")["data"]
+    items = []
+    for engine in engines:
+        hosts = dict.fromkeys(filter(None, (_host(point.get("url")) for point in engine.get("endpoints") or [])))
+        items.append(_item(engine["engine_deployment_id"], " · ".join(
+            [str(engine.get("engine_type", "unknown")), f"console status: {engine.get('status', 'none')}", *hosts])))
+    return items, None if len(items) >= ITEM_LIMIT else len(items)
+
+
 APIS = {
+    "console": ("AWC_CONSOLE_URL", "engine deployment(s)", _console),
     "dataflow": ("AWC_RESOURCES_DATAFLOW_URL", "NiFi process group(s)", _nifi),
     "messaging": ("AWC_RESOURCES_MESSAGING_URL", "Kafka topic(s)", _kafka),
     "engineering": ("AWC_RESOURCES_ENGINEERING_URL", "CDE job definition(s)", _cde),
     "orchestrator": ("AWC_RESOURCES_ORCHESTRATOR_URL", "Airflow DAG(s)", _airflow),
     "registry": ("AWC_RESOURCES_REGISTRY_URL", "registered model(s)", _registry),
     "inference": ("AWC_RESOURCES_INFERENCE_URL", "model endpoint(s)", _inference),
-    "ranger": ("AWC_RESOURCES_RANGER_URL", "Ranger policy service(s)", _ranger),
+    "ranger": ("AWC_RESOURCES_RANGER_URL", "Ranger policy name(s)", _ranger),
 }
 
 
@@ -159,7 +177,9 @@ def api_listing(service_id):
     if not base:
         return None
     try:
-        items, total = reader(base, os.environ.get(setting.removesuffix("_URL") + "_TOKEN"))
+        token = os.environ.get(setting.removesuffix("_URL") + "_TOKEN")
+        # Opt-in per service: "awc" sends the app's own AWC token to this configured address.
+        items, total = reader(base, auth.access_token() if token == "awc" else token)
     except Exception:
         LOG.warning("AWC resource listing failed for %s", service_id, exc_info=True)
         return ("Blocked", f"{setting} did not return the expected listing; check the address, credentials, "

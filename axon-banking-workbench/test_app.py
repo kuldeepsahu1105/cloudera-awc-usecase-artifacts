@@ -95,7 +95,9 @@ class AWCStatusTests(unittest.TestCase):
                 "https://m.test/api/v2/models": {"models": [{"name": "qwen"}], "next_page_token": "more"},
                 "https://i.test/api/v1alpha1/listEndpoints": {"endpoints": [{"name": "qwen-7b", "state": "Loaded",
                                                                             "url": "https://private.test"}]},
-                "https://r.test/ranger/service/public/v2/api/service": [{"name": "trino", "type": "trino", "isEnabled": True}],
+                "https://r.test/ranger/service/public/v2/api/policy": [
+                    {"name": "bank-read", "service": "trino", "isEnabled": True,
+                     "policyItems": [{"users": ["private-user"]}]}],
             }[url]
 
         env = {"AWC_RESOURCES_REGISTRY_URL": "https://m.test", "AWC_RESOURCES_INFERENCE_URL": "https://i.test",
@@ -107,8 +109,26 @@ class AWCStatusTests(unittest.TestCase):
         self.assertEqual(inference[2][0]["name"], "qwen-7b")
         self.assertNotIn("private.test", str(inference))
         self.assertIn(("https://i.test/api/v1alpha1/listEndpoints", {"namespace": "serving-default"}, None), calls)
-        self.assertEqual(ranger[2][0]["detail"], "trino policy service · enabled")
+        self.assertEqual(ranger[2][0]["detail"], "trino · enabled")
+        self.assertNotIn("private-user", str(ranger))
         self.assertEqual(calls[-1][2], ("reader", "pw"))
+
+        engines = {"data": [{"engine_deployment_id": "csa-1", "engine_type": "cloudera-streaming-analytics",
+                             "status": "FAILED", "endpoints": [{"url": "https://ssb.test/private?key=1"}]}]}
+        with patch.dict(os.environ, {"AWC_CONSOLE_URL": "https://console.test/"}, clear=True), \
+                patch.object(auth, "access_token", return_value="awc-token"), \
+                patch.object(awc_resources, "_get_json", return_value=engines) as get:
+            console = awc_resources.api_listing("console")
+        get.assert_called_once_with("https://console.test/api/v1/console/engine-deployments", "awc-token",
+                                    query="limit=100")
+        self.assertEqual(console[2][0]["detail"],
+                         "cloudera-streaming-analytics · console status: FAILED · https://ssb.test")
+
+        env = {"AWC_RESOURCES_ENGINEERING_URL": "https://c.test", "AWC_RESOURCES_ENGINEERING_TOKEN": "awc"}
+        with patch.dict(os.environ, env, clear=True), patch.object(auth, "access_token", return_value="awc-token"), \
+                patch.object(awc_resources, "_get_json", return_value={"jobs": []}) as get:
+            awc_resources.api_listing("engineering")
+        get.assert_called_once_with("https://c.test/jobs", "awc-token")
 
         admin, oauth = MagicMock(), types.SimpleNamespace(AbstractTokenProvider=object)
         admin.KafkaAdminClient.return_value.list_topics.return_value = ["payments", "__consumer_offsets"]

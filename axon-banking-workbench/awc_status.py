@@ -34,9 +34,11 @@ SERVICES = (
     ("app", "Banking Analytics (local app)", "Serves this interface and queries Trino on the browser's behalf.", "axon-banking-workbench/", None),
     ("identity", "AWC token API / direct JWT", "Authenticates the app's Trino connection; direct JWT is an alternative to access-key exchange.", "axon-banking-workbench/auth.py", None),
     ("iam", "AWS IAM (external)", "Controls the AWS identities and permissions used for storage and catalog access.", "README.md, CDE/", None),
+    ("console", "AWC console (engine deployments)", "Lists the engines deployed in this AWC environment and the status the console reports for each.", "axon-banking-workbench/awc_resources.py", None),
 )
 
 SERVICE_ACTIONS = {
+    "console": "Compare each reported status with the console, and confirm any failed engine with the platform administrator.",
     "dataflow": "Confirm the approved flow is running and generated records reach the intended storage prefix.",
     "messaging": "If the flow's Kafka branches are in use, confirm the topics exist, receive records and have the intended access policy.",
     "storage": "Check the target bucket or COS prefix, its access policy and whether expected files are arriving.",
@@ -69,6 +71,8 @@ def _action(service, status, sample):
     if service_id == "lakehouse" and status in ("Not configured", "Blocked"):
         return ("Check TRINO_HOST, TRINO_USER and the selected authentication mode and credentials; "
                 "confirm network, TLS and customer-table read permission, then restart if configuration changed and refresh. " + verify)
+    if service_id == "console" and status != "Resources listed":
+        return f"Set AWC_CONSOLE_URL and working AWC authentication, then restart and refresh. {verify}"
     if service_id in awc_resources.APIS and status in ("Not configured", "Blocked"):
         resource_setting = awc_resources.APIS[service_id][0]
         prefix = resource_setting.removesuffix("_URL")
