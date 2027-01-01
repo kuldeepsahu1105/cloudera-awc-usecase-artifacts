@@ -598,7 +598,7 @@ copies of the public ones, and never overwrites a record.
 export AWS_PROFILE=<profile>
 npm run dns:private -- check
 npm run dns:private -- apply     # prompts: type "yes" to create the records
-npm run dns:private -- check     # after a few minutes: every line "present"
+npm run dns:private -- check     # every line "present"; pods can take 15 minutes to see it
 ```
 
 **Non-interactive** (CI or a script)

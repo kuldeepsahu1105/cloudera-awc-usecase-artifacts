@@ -131,6 +131,6 @@ if (!missing.length) {
     }),
   );
   console.log(
-    `Submitted ${result.ChangeInfo.Id} (${result.ChangeInfo.Status}). Allow a few minutes, then run "check".`,
+    `Submitted ${result.ChangeInfo.Id} (${result.ChangeInfo.Status}). Clients may cache the old "not found" for up to 15 minutes.`,
   );
 }
