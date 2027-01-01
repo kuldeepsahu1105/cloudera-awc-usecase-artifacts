@@ -18,7 +18,8 @@
     "lakehouse:setup": "node --env-file-if-exists=.env scripts/lakehouse-setup.js",
     "dns:private": "node --env-file-if-exists=.env scripts/private-dns.js",
     "flink:key": "node --env-file-if-exists=.env scripts/flink-key.js",
-    "flink:jobs": "node --env-file-if-exists=.env scripts/flink-jobs.js"
+    "flink:jobs": "node --env-file-if-exists=.env scripts/flink-jobs.js",
+    "agent": "node --env-file-if-exists=.env scripts/case-agent.js"
   },
   "dependencies": {
     "express": "^5.2.1",

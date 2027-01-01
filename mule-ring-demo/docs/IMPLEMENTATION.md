@@ -64,21 +64,21 @@ private DNS records were added, the three CSA jobs (detection, payment ingestion
 alert ingestion) ran with completed checkpoints and produced alerts and Iceberg
 rows. A user-scoped `axon-mule-caii` model entry was
 registered in Agent Studio without a stored secret; its connection test fails
-authentication, and no case agent has been deployed. Separately, AWC AI Gateway
-and Inference reports `axon-model-endpoint` and
-`maui-bedrock` running; an authenticated synthetic prompt to the former returned
-a model response and invocation ID. That is not an Agent Studio case-agent
-invocation. Agent Studio model authentication, case-agent deployment and a
-verified invocation adapter are still needed before end-to-end
-live flow can be accepted. PuppyGraph remains the authorized dummy,
+authentication. A tool-less case agent was later published and deployed, and
+drafted a brief from synthetic fixture evidence through the AI Gateway's
+external Bedrock route. The web app's draft API then produced a case through the
+same agent from live Iceberg evidence (AWC_SETUP.md section 7.4). PuppyGraph
+remains the authorized dummy,
 not an installed Marketplace engine. Planned CSM/CSA lineage is explicitly
 marked not deployed; metadata properties are not Ranger policies.
 
 Native Harmony REST and AWC token contracts were inspected in the environment's
 API docs by the coordinating session. Kafka, Trino, Iceberg and Gremlin adapters
-use their documented protocols. The **agent HTTP adapter** and optional **graph
+use their documented protocols. The Agent Studio chat API calls in
+`server/agent-studio.js` follow what the deployed agent served. The custom
+**agent HTTP adapter** and optional **graph
 HTTP bridge** are app-defined normalization contracts; their platform-specific
-deployment is still required. Native Gremlin needs no graph HTTP bridge.
+deployment is up to you. Native Gremlin needs no graph HTTP bridge.
 
 UI navigation and chart presentation changes do not request new AWC data.
 The frontend retains the payment workspace and polls only its local cache every

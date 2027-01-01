@@ -100,14 +100,12 @@ the three CSA streaming jobs ran: published events reached `payment_events`,
 detection raised fan-in and fan-out alerts, and those reached `mule_alerts`.
 A case draft then read that evidence from a pinned Iceberg snapshot, and an
 investigator approval was written to `case_decisions` in an earlier test.
-**Still not integrated:** this workload has no deployed case agent, and the graph
-is a labelled stand-in for PuppyGraph.
-The existing model was registered in Agent Studio, but its connection test
-still fails authentication. AWC's separate AI Gateway and
-Inference engine has a running `axon-model-endpoint`. When `AI_INFERENCE_URL` is
-set and no Agent Studio adapter is configured, case drafts call that endpoint
-directly and are labeled as such; one synthetic draft was verified on it. This
-is not an Agent Studio agent. A running `maui-bedrock` gateway is not used.
+**Still not integrated:** the graph is a labelled stand-in for PuppyGraph.
+A case agent is deployed in Agent Studio and `npm run test:draft` drafted a
+brief through it from synthetic evidence, using the AI Gateway's external
+Bedrock route ([guide section 7](docs/AWC_SETUP.md#7-deploy-the-agent-studio-case-agent)).
+Without `AGENT_CHAT_URL`, drafts call `AI_INFERENCE_URL` directly and are
+labeled as such.
 
 To deploy the streaming jobs, follow
 [Create the Flink access key and deploy the jobs](docs/AWC_SETUP.md#create-the-flink-access-key-and-deploy-the-jobs).

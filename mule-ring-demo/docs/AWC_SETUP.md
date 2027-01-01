@@ -63,15 +63,14 @@ continuing availability:
 | Streaming Analytics | Authenticated project API connected; connector registrations verified; after the private DNS fix (section 5), all three jobs ran with completed checkpoints and produced alerts and table rows | Jobs do not restart by themselves after a failure |
 | Harmony Catalog | Existing INTERNAL `harmonycatalog` reused; native management/config/loadTable/updateTable and app metadata check passed; Flink wrote through its Iceberg REST catalog | Retain planned lineage labels until observed |
 | AI Gateway and Inference | `axon-model-endpoint` and `maui-bedrock` report running; an authenticated synthetic prompt to `axon-model-endpoint` returned a model response and invocation ID | Confirm the intended model is approved for the data |
-| Agent Studio | Authenticated model registry API connected; a user-scoped `axon-mule-caii` entry was registered, but its model connection test fails authentication; no case agent is deployed | Configure durable, approved model authentication; deploy the case agent and verify native invocation/response mapping |
+| Agent Studio | Case agent published and deployed; `npm run test:draft` drafted a brief from synthetic evidence through it (section 7.4) | Approve the external model route for the data, or fix the self-hosted `axon-mule-caii` model, whose connection test fails authentication |
 | PuppyGraph | User identifies AWC Marketplace option; not installed here | Marketplace deployment and graph mapping; dummy is selected until then |
 
 Only the dedicated schema, tables, views and their metadata were provisioned;
 existing Axon Glue tables and shared engines were not replaced. Successful
 metadata/table checks do not prove every object-store service or streaming path
 is healthy. The streaming path was verified on January 1, 2027 with synthetic
-events; **full acceptance still lacks** the Agent Studio case agent and PuppyGraph.
-Model availability alone does not establish an Agent Studio integration.
+events; **full acceptance still lacks** PuppyGraph.
 No direct Trino inserts, local screening or template case text were used to
 disguise those gaps.
 
@@ -84,7 +83,7 @@ disguise those gaps.
 | Harmony / Trino | Reuse an INTERNAL warehouse; run rendered DDL in Lakehouse SQL UI | `HARMONY_*`, `TRINO_*`; native REST discovery/governance example, section 4 | Namespace/table/views and real metadata load; later, streamed rows |
 | CSA | Use Streaming SQL Console to register dependencies and submit two jobs | `STREAMING_API_URL` checks project API; render SQL from `.env`; use the deployment's documented job-submission API if automating | API connected separately; both jobs RUNNING, checkpoints and actual sink/output records for full acceptance |
 | PuppyGraph | Install Marketplace engine; map vertices/edges in Schema Builder | Explicit `GRAPH_PROVIDER` and native WSS settings, section 6 | Native query ID and evidence-supported cycles; dummy remains labeled otherwise |
-| Agent Studio | Find model-registry origin in `/config/config.js`; register approved model, create/deploy agent, use generated invocation example | `AGENT_STUDIO_REGISTRY_URL` checks the registry; inject verified adapter URL/token only after native contract is tested | Registry connected separately; real narrative, runtime model ID and invocation ID for case drafting |
+| Agent Studio | Check the deployment and model list in the Studio UI | `npm run agent -- publish`, `deploy`, `status`; set `AGENT_CHAT_URL` and `AGENT_CHAT_MODEL`, section 7 | `npm run test:draft` returns a narrative, model and run ID |
 | Web app | Build/start locally or run the Docker image | `.env`, secret manager or orchestrator injection; no startup prompts | HTTP UI/API, isolated modes, timestamped checks and pending human-review case |
 
 The SQL renderer **does not deploy engines or submit jobs**. A configured URL is
@@ -129,7 +128,7 @@ Actual blueprint names and sizing vary with the installed AWC release.
 | Harmony Catalog | Reuse an existing INTERNAL warehouse where authorized (`harmonycatalog` in the verified environment); namespace `axon_fraud`, governed storage and Ranger grants |
 | Lakehouse Engine | Healthy Trino engine with the chosen Harmony-backed Iceberg REST catalog; preserve existing `glue` catalog |
 | PuppyGraph Marketplace | Network access to the same governed tables, graph schema mapping, WSS Gremlin endpoint; install later if not licensed/deployed |
-| Agent Studio | Agent runtime, actual model deployment/credentials and an authenticated invocation endpoint; no deployed case agent currently exists |
+| Agent Studio | Agent runtime, a model the agent can call, and permission to publish and deploy agents (section 7) |
 | Web application | Node 24+ or Docker, secret injection, persistent volume, loopback or authenticated TLS ingress |
 
 Do not resize, upgrade, delete or redeploy shared engines just to run this demo.
@@ -181,8 +180,10 @@ by Git and excluded from the Docker build.
 | `PUPPYGRAPH_GREMLIN_URL`, `PUPPYGRAPH_USERNAME`, `PUPPYGRAPH_PASSWORD` | Native Gremlin WSS client credentials |
 | `PUPPYGRAPH_ADAPTER_URL`, `PUPPYGRAPH_TOKEN` | Optional gateway alternative to native Gremlin |
 | `AGENT_STUDIO_REGISTRY_URL`, `AGENT_STUDIO_REGISTRY_TOKEN` | Agent Studio model-registry origin for authenticated connectivity; optional distinct bearer token |
-| `AGENT_DRAFT_URL`, `AGENT_TOKEN` | Deployment-specific case-agent adapter; optional distinct bearer token |
-| `AI_INFERENCE_URL`, `AI_INFERENCE_MODEL`, `AI_INFERENCE_TOKEN` | Direct model drafting when no agent adapter is set; see section 7 |
+| `AGENT_CHAT_URL`, `AGENT_CHAT_MODEL` | Deployed Agent Studio agent and the model it should use; section 7 |
+| `AGENT_STUDIO_ARTIFACTS_URL`, `AGENT_STUDIO_FACTORY_URL` | Used only by `npm run agent` to publish and deploy |
+| `AGENT_DRAFT_URL`, `AGENT_TOKEN` | Optional custom case-agent adapter; optional distinct bearer token |
+| `AI_INFERENCE_URL`, `AI_INFERENCE_MODEL`, `AI_INFERENCE_TOKEN` | Direct model drafting when no agent is set; see section 7 |
 | `FLINK_CLIENT_ID`, `FLINK_CLIENT_SECRET` | Optional separate identity rendered into the Flink SQL |
 
 Set all nonsecret endpoint values from your environment. Observed coedemoga values:
@@ -982,73 +983,123 @@ the case evidence.
 
 ## 7. Deploy the Agent Studio case agent
 
-Agent Studio's authenticated registry initially returned `items: []` from
-`GET /api/v1/llm-endpoints`; the factory's `GET /api/v1/agent-deployment`
-returned `items: []`. These are inventories of that Studio instance, **not all
-AWC models**.
-The separate AI Gateway and Inference engine exposes the running OpenAI-compatible
-`axon-model-endpoint` (`Qwen/Qwen2.5-7B-Instruct`) and the running external
-`maui-bedrock` gateway. On December 30, 2026 an authenticated request containing
-only a harmless test prompt to `axon-model-endpoint` returned an actual response
-and invocation ID. This did not invoke an Agent Studio agent or send case evidence.
-The console's `GET /api/v1/console/platform-experiences/ai-chat/readiness` and
-the inference engine's `GET /api/v1/deployments` and
-`GET /api/v1/ai-gateway/endpoints` can rediscover caller-visible models; engine
-status and test success may change. The AWC access-key authentication method is
-described in section 2. Do not copy tokens or secrets into documentation.
+The app calls a deployed Agent Studio agent directly; no bridge is needed. The
+agent source is checked in at
+[`integrations/agent-studio/case-drafter`](../integrations/agent-studio/case-drafter):
+`AGENTS.md` (instructions) and `config.json` (no built-in tools, no MCP servers,
+4 steps at most). It cannot query systems, approve cases or change accounts.
 
-The deployed UI's `/config/config.js` identifies the actual factory, registry
-and LLM endpoint-management origins; those are not automatically agent invocation
-URLs. Set `AGENT_STUDIO_REGISTRY_URL` to the LLM endpoint-management origin
-(without `/api/v1/llm-endpoints`) and restart the app. It sends an authenticated
-`GET /api/v1/llm-endpoints` and validates the `items` array; set
-`AGENT_STUDIO_REGISTRY_TOKEN` only if a distinct bearer is required.
-**Registry connected** confirms only that API access works. It does not confirm
-model authentication, an agent deployment, or case-drafting readiness.
-Deploy and configure a real agent before enabling drafting:
+**Before you start:** the network or VPN that reaches your Agent Studio cluster
+must be connected (without it every call times out), `.env` needs the AWC access
+key from section 2, and you need permission to publish and deploy agents.
 
-1. Select an approved existing model/runtime and verify its data-handling rules;
-   the Bedrock gateway is external and must not receive banking evidence without
-   the organization's approval. Configure the required credentials in the
-   deployment's secret store. Use [`agent-instructions.txt`](../integrations/agent-instructions.txt).
-   Register/test its endpoint in the intended Agent Studio instance before
-   creating the case agent. The model endpoint's OpenAI chat URL is not the
-   app's Agent Studio invocation adapter.
-   An AWC access key authorizes platform APIs; it does not create or pay for a
-   model provider. Do not use an unapproved external model with banking evidence.
-2. Give the agent only the provided evidence and required invocation access;
-   it does not need tools that change accounts or approve cases.
-3. Test the deployment using the **actual generated invocation example** from
-   its deployed UI/API. Record its request/response contract and authentication.
-4. Map that native request/response to the app's normalized adapter below.
-   Native Agent Studio paths/envelopes vary; this repository intentionally
-   does not invent an invocation URL or claim a bridge is deployed.
-5. Inject the resulting HTTPS endpoint as `AGENT_DRAFT_URL`; use AWC automatic
-   bearer auth or `AGENT_TOKEN` only if a distinct deployment token is required.
+**Data handling:** the only model that worked in the observed environment is the
+AI Gateway's Bedrock route, which is **external to the cluster**. Send it
+synthetic data only, unless your organization approves it for banking evidence.
 
-### Draft with AI Inference until an agent is deployed
+### 7.1 Publish and deploy
+
+```bash
+# .env
+AGENT_STUDIO_ARTIFACTS_URL=https://registry.<agent-studio-domain>
+AGENT_STUDIO_FACTORY_URL=https://api.<agent-studio-domain>
+```
+
+```bash
+npm run agent -- publish                 # prints the artifact ID and archive sha256
+npm run agent -- deploy <artifact-id>    # prints the deployment ID
+npm run agent -- status                  # wait for phase Ready, replicas 2/2
+npm run agent -- events <deployment-id>  # if it does not become ready
+```
+
+`publish` creates the artifact in your own `user` scope and bumps the version if
+it exists. `deploy` creates a session-mode deployment (2 replicas observed,
+2 concurrent conversations, 15-minute idle timeout). Set `AGENT_SCOPE` or
+`AGENT_MODEL_GRANT` only if your instance needs other values.
+
+### 7.2 Connect the app
+
+`status` prints the deployment's `endpoints.agentUi`. Open
+`<agentUi>/api/models` while signed in and copy a model ID.
+
+```bash
+# .env
+AGENT_CHAT_URL=https://ui-aw-<deployment-id>.<agent-studio-domain>   # no path
+AGENT_CHAT_MODEL=<model ID from /api/models>
+```
+
+```bash
+npm run test:draft   # must print: PASS  Agent Studio agent
+```
+
+The test sends synthetic fixture evidence and saves nothing. Restart the app,
+then draft a case: it is labelled **Agent Studio agent** and records the model
+and run ID that Agent Studio reported.
+
+For each draft the app creates a conversation (`POST /api/sessions`), runs one
+turn (`POST /api/agents/bundle/run`), reads the reply and usage, and deletes the
+conversation so it does not count against the concurrency limit. The evidence
+sent has at most 60 payments. If the run fails, no case is created and the app
+does not fall back to another model.
+
+| Error | Cause and fix |
+|---|---|
+| `request failed or timed out` | Connect the VPN or network; a run must finish within 150 seconds |
+| `model_required` | Set `AGENT_CHAT_MODEL`; the deployment has no default model |
+| `agent_session_limit_reached` | Two conversations are open, for example in the agent's chat UI. Delete them or wait for the idle timeout |
+| HTTP 401/403 | The access key's identity may not use this deployment |
+
+### 7.3 Remove it
+
+```bash
+npm run agent -- delete <deployment-id>
+```
+
+Clear `AGENT_CHAT_URL` to stop using it. The published artifact stays in the
+registry until you delete its version there.
+
+### 7.4 What was run in the observed environment
+
+Executed on January 1, 2027 with synthetic data, using the commands above:
+
+| Item | Value |
+|---|---|
+| Artifact | `axon-mule-case-drafter` 1.0.0, ID `932773c1-bd94-4c21-8a28-6c45f1a7a89a` |
+| Deployment | `dep-669d8ab0647f49ec`, Ready, replicas 2/2 |
+| `npm run test:draft` | `PASS  Agent Studio agent` in 31.7 s; 13 synthetic payments, 6 cycles from the `dummy` graph |
+| Model reported | `openai:bedrock-maui` (AI Gateway route) |
+| Run ID | `47abefcd-23b1-43e8-8ab6-df1768543992.813d8cd171124d92a654d0fd9961945a` |
+| Cleanup | The session list was empty after the run |
+| Web app draft (`POST /api/cases/draft`) | HTTP 201 in 46.5 s through Agent Studio; 65 payments from Iceberg snapshot `1722346196701386970`; case left unapproved |
+
+Not verified: the same steps in the Studio UI, and the self-hosted
+`axon-mule-caii` model, whose Studio connection test fails authentication.
+
+This cluster's hostname is reachable only over VPN from the operator machine.
+Without it the draft fails with a connection timeout.
+
+### 7.5 Draft with AI Inference instead
 
 Set `AI_INFERENCE_URL` to the running model endpoint's OpenAI base URL (console →
 AI Gateway and Inference → endpoint; ends in `/openai/v1`) and
 `AI_INFERENCE_MODEL` to its model ID, then restart. AWC automatic auth is used
-unless `AI_INFERENCE_TOKEN` is set. This applies only when `AGENT_DRAFT_URL` is
-empty. The app sends the alert, up to 60 evidence payments, governance metadata
+unless `AI_INFERENCE_TOKEN` is set. This applies only when `AGENT_DRAFT_URL` and
+`AGENT_CHAT_URL` are empty. The app sends the alert, up to 60 evidence payments, governance metadata
 and graph result, and labels the case **Cloudera AI Inference (direct model call,
 not an Agent Studio agent)**. Use only an endpoint approved for the data.
 
-For the observed Studio, a user-scoped, non-default `axon-mule-caii` entry was
-created through its `POST /api/v1/llm-endpoints` API with provider `CAII`,
-model `Qwen/Qwen2.5-7B-Instruct`, and the discovered model endpoint's OpenAI
-base URL. No credential was stored. Its
-`POST /api/v1/llm-endpoints/{endpoint_id}/test/basic` returned
-`success: false` with an authentication error. The directly invoked model
-accepts a renewable AWC bearer token, but the Studio-to-model authentication
-mechanism has not yet been verified. Do not store an expiring access token as a
-permanent API key or mark the model connected until a supported renewable
-credential method is configured and the Studio test succeeds. No case-agent
-deployment or app invocation was verified by registering this entry.
+To see which models the account can call, use the inference engine's
+`GET /api/v1/deployments` and `GET /api/v1/ai-gateway/endpoints`.
 
-App-defined adapter receives `POST` JSON `{instruction, evidence}`. Evidence
+`AGENT_STUDIO_REGISTRY_URL` (the LLM endpoint-management origin, without
+`/api/v1/llm-endpoints`) only drives a status check: **registry connected** means
+the API answered, not that an agent or model works.
+
+### 7.6 Custom adapter (optional)
+
+Use `AGENT_DRAFT_URL` only if your agent sits behind your own HTTPS service; it
+takes precedence over `AGENT_CHAT_URL`. Use AWC automatic bearer auth, or
+`AGENT_TOKEN` if the service needs its own token. The app-defined adapter receives `POST` JSON `{instruction, evidence}`. Evidence
 contains the stream alert, bounded two-hop Lakehouse payments (latest 500),
 Harmony ownership/classification/declared lineage, graph provider/results and
 explicit limitations. It must return:
@@ -1127,7 +1178,8 @@ The following steps verify the actual live integrations:
    limitations. If PuppyGraph is not installed this must say `dummy`.
 7. **Draft selected case**. The backend re-fetches evidence/governance and
    re-runs core graph enrichment, then calls the Agent Studio agent if
-   `AGENT_DRAFT_URL` is set, otherwise AI Inference. The case records which.
+   `AGENT_DRAFT_URL` or `AGENT_CHAT_URL` is set, otherwise AI Inference. The
+   case records which.
 8. Inspect the brief and expandable evidence. Enter a review rationale and
    approve. The reviewer comes from server configuration, not an editable client
    request field. Approval records reviewer, time and rationale; it does not
@@ -1148,7 +1200,7 @@ The **AWC services** tab shows the same guidance beside every service.
 |---|---|---|
 | verified | An authenticated check passed at the last refresh | None |
 | connected | The service answers, but its part of the use case is not proven. For Streaming Analytics, the detection job is not running or could not be read | Streams Messaging: none, publish a batch. Streaming Analytics: create the Flink access key and deploy the jobs (section 5) |
-| registry connected | Agent Studio lists models, but no case agent has drafted a case | Optional while AI Inference drafts: deploy the agent and set `AGENT_DRAFT_URL` (section 7) |
+| registry connected | Agent Studio lists models, but no case agent has drafted a case | Optional while AI Inference drafts: deploy the agent and set `AGENT_CHAT_URL` (section 7) |
 | configured | Settings are present but not yet used successfully | Run the step once, for example draft a case or analyze linked accounts |
 | blocked | The check failed | Fix settings, access or Ranger policy, then **Refresh data**. Kafka reconnects by itself after a short interruption |
 | not configured | Required settings are missing | Fill them in `.env` and restart the app (section 2) |
@@ -1351,15 +1403,16 @@ asks you to remove them.
 ## 14. Optional add-ons: PuppyGraph and the Agent Studio case agent
 
 The demo runs end to end without either one. Add them separately and verify each
-before adding the next. **Neither has been run against a real deployment from
-this repository**: the native PuppyGraph Gremlin query and the Agent Studio
-agent call are untested. Automated checks cover only the validation of graph
-results from the optional HTTP bridge, using a substitute endpoint.
+before adding the next. The Agent Studio agent has drafted a brief through
+`npm run test:draft` ([section 7](#7-deploy-the-agent-studio-case-agent)). **The
+native PuppyGraph Gremlin query is still untested**; automated checks cover only
+the validation of graph results from the optional HTTP bridge, using a
+substitute endpoint.
 
-| | Without (today) | With it integrated |
+| | Without | With it integrated |
 |---|---|---|
 | Ring detection on a selected alert | Local stand-in over the Lakehouse payments, labelled `dummy` | PuppyGraph Gremlin queries, labelled `puppygraph` |
-| Case draft | AI Inference called directly ("not an Agent Studio agent") | Your Agent Studio deployment, through your bridge |
+| Case draft | AI Inference called directly ("not an Agent Studio agent") | Your Agent Studio deployment, labelled `Agent Studio agent` |
 | Kafka, Flink, Harmony, Lakehouse, approval, Iceberg writes | Unchanged | Unchanged |
 | Sample demo mode | Stand-in graph and template draft | Unchanged: it never calls either service |
 | Staged (unpublished) batch preview | Stand-in | Stand-in: the engine does not hold unsent payments |
@@ -1416,56 +1469,27 @@ and open its graph evidence.
 
 ### 14.2 Agent Studio case agent
 
-**What you need**
-
-- A model registered in Agent Studio whose connection test succeeds. The earlier
-  `axon-mule-caii` registration failed authentication
-  ([section 7](#7-deploy-the-agent-studio-case-agent)).
-- A deployed case agent using
-  [`agent-instructions.txt`](../integrations/agent-instructions.txt), with no
-  tools that change accounts or approve cases.
-- **A small HTTPS bridge that you build.** This repository does not include one.
-  It translates the app's request into your deployment's real invocation API:
-
-| Direction | Contract |
-|---|---|
-| App to bridge | `POST` JSON `{"instruction": "...", "evidence": {...}}` with a bearer token (`AGENT_TOKEN`, otherwise the AWC token) |
-| Bridge to app | Exactly `{"narrative", "model", "invocation_id"}`; extra fields are rejected |
-| Limits | `narrative` 50 to 30,000 characters; reply within 120 seconds |
-
-Take `model` and `invocation_id` from the runtime, not from the model's text.
-The evidence can hold up to 500 payments, so the bridge or agent must fit it to
-the model's context window.
-
-**Connect it**
-
-```bash
-AGENT_DRAFT_URL=https://<bridge-host>/draft
-AGENT_TOKEN=<only if the bridge needs its own token>
-AGENT_STUDIO_REGISTRY_URL=https://<agent-studio-llm-origin>   # status check
-AGENT_STUDIO_UI_URL=https://<agent-studio-ui>                 # console link
-```
-
-Run `npm run test:draft`. It must print `PASS  Agent Studio invocation adapter`;
-it publishes and saves nothing. Then restart the app.
+**Set it up:** follow [section 7](#7-deploy-the-agent-studio-case-agent) to
+publish, deploy and connect the agent.
 
 **What changes**
 
-- New drafts go to the bridge instead of AI Inference, and are labelled
-  **Drafted by Agent Studio invocation adapter** with your model and invocation
-  IDs. AI Inference settings can stay; drafting does not use them while
-  `AGENT_DRAFT_URL` is set.
-- AWC services tab: with the registry URL set and reachable, Agent Studio shows
-  **configured**. That does not prove the agent works; a saved draft does.
-- If the agent fails or returns the wrong shape, no case is created. There is no
-  automatic fallback to AI Inference.
+- New drafts go to your agent instead of AI Inference, and are labelled
+  **Drafted by Agent Studio agent** with the model and run ID that Agent Studio
+  reported. AI Inference settings can stay; drafting does not use them while
+  `AGENT_CHAT_URL` is set.
+- The agent receives at most 60 evidence payments.
+- AWC services tab: Agent Studio shows **configured**. That does not prove the
+  agent works; a saved draft does.
+- If the agent fails, no case is created. There is no automatic fallback to AI
+  Inference.
 - Approval is unchanged: a person still reviews and approves. Older cases keep
   their original drafter.
 
-**Demo with it:** draft the selected alert, point to the drafter label and
-invocation ID, show the same invocation in Agent Studio's trace, then approve.
+**Demo with it:** draft the selected alert, point to the drafter label and run
+ID, then approve. A run takes about 30 seconds.
 
-**Switch back:** clear `AGENT_DRAFT_URL` and restart.
+**Switch back:** clear `AGENT_CHAT_URL` and restart.
 
 ## References
 

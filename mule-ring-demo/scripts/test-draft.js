@@ -9,9 +9,9 @@ import { loadPrivateEnv } from "../server/private-env.js";
 
 await loadPrivateEnv();
 const config = configFromEnv();
-if (!config.agent.url && !config.inference.url) {
+if (!config.agent.url && !config.agent.chatUrl && !config.inference.url) {
   console.error(
-    "Set AI_INFERENCE_URL and AI_INFERENCE_MODEL, or AGENT_DRAFT_URL, in .env.",
+    "Set AGENT_CHAT_URL, AGENT_DRAFT_URL, or AI_INFERENCE_URL and AI_INFERENCE_MODEL, in .env.",
   );
   process.exit(1);
 }

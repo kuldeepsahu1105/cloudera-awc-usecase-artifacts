@@ -13,6 +13,7 @@ import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { createTokenProvider } from "../server/auth.js";
+import { runStudioAgent } from "../server/agent-studio.js";
 import { analyzeGraph, dummyGraph } from "../server/graph.js";
 import { paymentView, paymentsCsv } from "../src/table.ts";
 import {
@@ -1290,4 +1291,42 @@ test("AI Inference drafts are labeled and are not presented as an Agent Studio a
   const draft = await services.draft({ payments: Array(100).fill({}) });
   assert.equal(draft.invocation_id, "chatcmpl-1");
   assert.match(draft.drafted_by, /not an Agent Studio agent/);
+});
+
+test("Agent Studio drafts use a fresh session, record the run and free it", async () => {
+  const calls = [];
+  const runId = "session-1.run";
+  const replies = (events) => async (url, options) => {
+    calls.push(`${options.method} ${new URL(url).pathname}`);
+    const route = new URL(url).pathname;
+    if (route.endsWith("/run"))
+      return new Response(
+        events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
+      );
+    if (route.endsWith("/messages"))
+      return Response.json({
+        messages: [{ type: "assistant", content: "Case brief ".repeat(8) }],
+      });
+    if (route.endsWith("/usage")) return Response.json({ model: "m" });
+    return Response.json({ id: "session-1" });
+  };
+  const options = { chatUrl: "https://agent.example", token: "t", input: "x" };
+  const draft = await runStudioAgent(
+    options,
+    replies([{ type: "agent:end", runId }]),
+  );
+  assert.equal(draft.invocation_id, runId);
+  assert.equal(draft.model, "m");
+  assert.equal(calls[0], "POST /api/sessions");
+  assert.equal(calls.at(-1), "DELETE /api/sessions/session-1");
+
+  calls.length = 0;
+  await assert.rejects(
+    runStudioAgent(
+      options,
+      replies([{ type: "agent:error", code: "model_required" }]),
+    ),
+    /model_required/,
+  );
+  assert.equal(calls.at(-1), "DELETE /api/sessions/session-1");
 });

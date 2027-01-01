@@ -11,6 +11,7 @@ const allowed = [
   "STREAMING_STATUS_URL",
   "STREAMING_TOKEN",
   "AGENT_DRAFT_URL",
+  "AGENT_CHAT_URL",
   "AGENT_TOKEN",
 ];
 

@@ -252,7 +252,7 @@ function actionFor({ id, state, detail }: Service): string {
     case "agent":
       return state === "unconfigured" || state === "blocked"
         ? `Check AGENT_STUDIO_REGISTRY_URL and your access to Agent Studio (guide section 7). ${restart}`
-        : "Optional while AI Inference drafts cases. To use an agent, deploy it in Agent Studio from integrations/agent-instructions.txt and set AGENT_DRAFT_URL (guide section 7).";
+        : "Optional while AI Inference drafts cases. To use an Agent Studio agent, publish and deploy it with npm run agent and set AGENT_CHAT_URL (guide section 7).";
     case "inference":
       return `Check that the model endpoint is running (not scaled to zero), then AI_INFERENCE_URL, AI_INFERENCE_MODEL and access; test with npm run test:draft. ${restart}`;
     default:

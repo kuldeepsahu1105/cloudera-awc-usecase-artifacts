@@ -155,6 +155,8 @@ export function configFromEnv(env = process.env) {
       apiToken: env.AGENT_STUDIO_REGISTRY_TOKEN || "",
       url: url(env.AGENT_DRAFT_URL),
       token: env.AGENT_TOKEN || "",
+      chatUrl: url(env.AGENT_CHAT_URL),
+      chatModel: env.AGENT_CHAT_MODEL || "",
     },
     inference: {
       url: url(env.AI_INFERENCE_URL),

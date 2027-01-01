@@ -80,9 +80,16 @@ and how the demo works with or without them is in
 
 ## Agent Studio and AI Inference
 
-[agent-instructions.txt](agent-instructions.txt) holds the case-drafting
-instructions. [test-draft.js](../scripts/test-draft.js) is the direct inference
-test.
+| Artifact | Purpose |
+|---|---|
+| [agent-studio/case-drafter](agent-studio/case-drafter) | Agent source: instructions and config |
+| [case-agent.js](../scripts/case-agent.js) | `npm run agent -- publish`, `deploy`, `status`, `events`, `delete` |
+| [agent-studio.js](../server/agent-studio.js) | How the app runs one agent turn and deletes the conversation |
+| [test-draft.js](../scripts/test-draft.js) | `npm run test:draft`, a draft from synthetic evidence that saves nothing |
+| [agent-instructions.txt](agent-instructions.txt) | Instructions for the AI Inference and custom adapter routes |
+
+Steps, cleanup and the observed run are in
+[AWC_SETUP.md, section 7](../docs/AWC_SETUP.md#7-deploy-the-agent-studio-case-agent).
 
 ## Spark
 

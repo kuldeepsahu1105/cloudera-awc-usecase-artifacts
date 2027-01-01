@@ -10,6 +10,7 @@ import { ingest } from "./store.js";
 import { analyzeGraph } from "./graph.js";
 import { flinkJobs } from "./flink.js";
 import { createTokenProvider } from "./auth.js";
+import { runStudioAgent } from "./agent-studio.js";
 
 export async function requestJson(
   url,
@@ -105,7 +106,12 @@ export async function queryTrino(config, sql, request = requestJson) {
 export function createServices(
   config,
   store,
-  { request = requestJson, KafkaClient = Kafka, retryBaseMs = 5000 } = {},
+  {
+    request = requestJson,
+    KafkaClient = Kafka,
+    retryBaseMs = 5000,
+    studio = runStudioAgent,
+  } = {},
 ) {
   const auth = createTokenProvider(config.auth, { request });
   let producer;
@@ -349,9 +355,27 @@ export function createServices(
           timeoutMs: 120000,
         });
       const { agent, inference } = config;
-      if (!agent.url && inference.url) {
-        // Bounded so a small model's context window is not exceeded.
+      // Bounded so a small model's context window is not exceeded.
+      const boundedEvidence = () => {
         const payments = evidence.payments.slice(0, 60);
+        return {
+          ...evidence,
+          payments,
+          payments_omitted: evidence.payments.length - payments.length,
+        };
+      };
+      if (!agent.url && agent.chatUrl) {
+        return {
+          ...(await studio({
+            chatUrl: agent.chatUrl,
+            token: agent.token || (await auth.getToken()),
+            model: agent.chatModel,
+            input: `${instruction}\n\nEvidence JSON:\n${JSON.stringify(boundedEvidence())}`,
+          })),
+          drafted_by: "Agent Studio agent",
+        };
+      }
+      if (!agent.url && inference.url) {
         const result = await post(
           `${inference.url}/chat/completions`,
           inference.token,
@@ -366,11 +390,7 @@ export function createServices(
               },
               {
                 role: "user",
-                content: JSON.stringify({
-                  ...evidence,
-                  payments,
-                  payments_omitted: evidence.payments.length - payments.length,
-                }),
+                content: JSON.stringify(boundedEvidence()),
               },
             ],
           },
@@ -489,7 +509,8 @@ export function createServices(
         return job;
       };
       const agentStatus = async () => {
-        const { apiUrl, apiToken, url } = config.agent;
+        const { apiUrl, apiToken } = config.agent;
+        const url = config.agent.url || config.agent.chatUrl;
         if (apiUrl) {
           const registry = await probe(
             "agent",
@@ -524,7 +545,7 @@ export function createServices(
       };
       const agentTile = async () => {
         const tile = await agentStatus();
-        if (!config.agent.url && config.inference.url)
+        if (!config.agent.url && !config.agent.chatUrl && config.inference.url)
           tile.detail += ` Case drafts call AI Inference (${config.inference.model}) directly, not an Agent Studio agent.`;
         return tile;
       };

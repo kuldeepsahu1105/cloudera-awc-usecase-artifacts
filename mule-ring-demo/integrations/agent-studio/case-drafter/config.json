@@ -1,0 +1,7 @@
+{
+  "specVersion": "1.2.0",
+  "builtinTools": false,
+  "discoveredMcp": { "serviceTypes": [], "engineInstances": [] },
+  "maxSteps": 4,
+  "temperature": 0.2
+}
