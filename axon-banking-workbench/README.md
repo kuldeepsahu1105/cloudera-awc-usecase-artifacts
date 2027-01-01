@@ -106,7 +106,7 @@ Returning to a previously visited menu reuses successful snapshots, including re
 
 Chart presentation controls switch between donut/pie/stacked share, horizontal bars/columns/lollipop, line/area/date columns and heatmap/count-table/bubble-matrix views without querying again. They display the same counts and retain textual values; changing a presentation does not change filters or data semantics. Date-column positions reflect elapsed time, not missing zeroes; bubble area represents count. The desktop header and collapsible navigation stay visible while you scroll, while mobile navigation remains compact.
 
-The green **Connected · Live Trino** indicator appears only after a fresh successful live query. Reused results show **Live snapshot · Trino**, rather than claiming a new connectivity check. Sample mode, loading and failure states are labeled separately.
+The green **Connected · Live Trino** indicator follows a fresh successful live query. Reused results stay green and show **Trino connected · *time***, the time that query succeeded; it is not a new connectivity check (use **Refresh data** for one). Sample mode, loading and failure states are labeled separately.
 
 ## Data alignment and interpretation
 

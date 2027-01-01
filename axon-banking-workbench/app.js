@@ -730,8 +730,9 @@ async function load({activate = false} = {}) {
     state.data = data;
     state.dataKey = key;
     state.selected = null;
-    $("source").className = `source ${data.source === "sample" ? "sample" : data.reused ? "snapshot" : "connected"}`;
-    $("source").textContent = data.source === "sample" ? "●  Sample demo" : data.reused ? "●  Live snapshot · Trino" : "●  Connected · Live Trino";
+    $("source").className = `source ${data.source === "sample" ? "sample" : "connected"}`;
+    const syncedAt = new Date(data.fetchedAt).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+    $("source").textContent = data.source === "sample" ? "●  Sample demo" : data.reused ? `●  Trino connected · ${syncedAt}` : "●  Connected · Live Trino";
     const sourceNotice = data.source === "sample" ? "Sample mode · Illustrative records, not data from your AWC environment." : "Read-only Trino data · Filters apply to this workspace, not the CDV dashboard.";
     const freshness = ` Last synced (app fetch): ${new Date(data.fetchedAt).toLocaleString()}. Snapshots 30 minutes old refresh when you return to a tab; Refresh data fetches again now.`;
     notice((state.filters.customer_id ? `${sourceNotice} Showing customer ID ${state.filters.customer_id}; clear filters to see all customers.` : sourceNotice) + freshness);

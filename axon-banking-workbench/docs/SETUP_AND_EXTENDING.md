@@ -192,7 +192,7 @@ PY
 
 This outputs counts, not customer records or credentials. HTTP 200 can still contain `analytics_errors`; related-record endpoints can contain `section_errors`. Check those fields rather than treating every 200 response as full integration success. Zero rows can be valid; compare source ingestion and selected filters before concluding the connection failed.
 
-In the browser, confirm fresh live success shows green **Connected · Live Trino**, select a record in each workflow, inspect its related sections, apply a filter and use **Refresh data**. Switch to Sample and back; it must remain an explicit choice. A reused view shows **Live snapshot · Trino** with its original fetch time, not a new connectivity check.
+In the browser, confirm fresh live success shows green **Connected · Live Trino**, select a record in each workflow, inspect its related sections, apply a filter and use **Refresh data**. Switch to Sample and back; it must remain an explicit choice. A reused view shows green **Trino connected · *time*** for its original successful fetch, not a new connectivity check.
 
 Live workflow, analytics and detail queries have been exercised against an AWC instance using access-key authentication. That does not verify your environment's deployment, policies or future schema changes. Do not use fixed demo counts as acceptance criteria.
 
