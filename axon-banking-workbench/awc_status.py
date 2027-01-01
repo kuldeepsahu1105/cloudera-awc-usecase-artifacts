@@ -2,6 +2,7 @@
 
 import logging
 import os
+import re
 import ssl
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -68,6 +69,8 @@ def _action(service, status, sample):
             return (f"To check this endpoint, configure {setting} if needed, restart the server, select Live Trino "
                     f"and refresh connections. {verify}")
         return f"No separate check is available in this app. {verify}"
+    if status == "Sign-in required":
+        return f"Open the service in your browser, sign in and check it there. {verify}"
     if service_id == "lakehouse" and status in ("Not configured", "Blocked"):
         return ("Check TRINO_HOST, TRINO_USER and the selected authentication mode and credentials; "
                 "confirm network, TLS and customer-table read permission, then restart if configuration changed and refresh. " + verify)
@@ -159,6 +162,10 @@ def _check_url(service):
         return _result(service, "Reachable", f"{auth_label} only; token acceptance, service identity and workload are not verified.", checked_at)
     except HTTPError as exc:
         try:
+            location = urlsplit((exc.headers or {}).get("Location", "")).path.lower()
+            if exc.code in (301, 302, 303, 307, 308) and re.search(r"sso|login|signin|oauth|saml", location):
+                return _result(service, "Sign-in required", f"Check URL redirected to single sign-on (HTTP {exc.code}); "
+                               "the service was not checked.", checked_at)
             return _result(service, "Blocked", f"Check URL returned HTTP {exc.code}; authentication or another endpoint may be required.", checked_at)
         finally:
             exc.close()
