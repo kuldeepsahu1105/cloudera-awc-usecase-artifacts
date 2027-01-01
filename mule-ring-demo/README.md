@@ -10,6 +10,9 @@ A BI-style investigator workbench for this flow:
 Lakehouse evidence → PuppyGraph ring enrichment → Agent Studio case draft →
 investigator approval.**
 
+**End outcome:** an evidence-backed investigation case file that a person has
+reviewed and approved. See [outcome and business value](docs/BUSINESS_VALUE.md).
+
 PuppyGraph is a **core analysis stage**, not just a visualization. Every case
 draft requires graph enrichment. The installed default is an explicitly labeled
 local dummy, as authorized until PuppyGraph is deployed from AWC Marketplace.

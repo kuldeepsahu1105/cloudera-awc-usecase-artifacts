@@ -2515,7 +2515,9 @@ button[aria-disabled="true"] {
 .home ol {
   margin: 0 0 10px;
 }
-.home ol {
+.home ol,
+.home .home-main ul {
+  margin: 0 0 10px;
   padding-left: 20px;
 }
 .home li + li {

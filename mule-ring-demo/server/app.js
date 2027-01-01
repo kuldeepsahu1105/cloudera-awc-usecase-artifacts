@@ -199,6 +199,10 @@ export function createApp({
     const graph = await services.graph(payments, alert.account_id);
     const evidence = {
       alert,
+      // Mirrors integrations/flink-detection.sql so the draft can state the rule.
+      rule_definition: `${alert.rule}: within one 1-minute window, one account ${
+        alert.rule === "FAN_IN" ? "is paid by" : "pays"
+      } at least 3 distinct accounts a total of 10,000 USD or more. Severity is high from 25,000, otherwise medium.`,
       payments,
       governance,
       graph,

@@ -11,6 +11,22 @@ const flow = [
   ["A person decides", "An investigator reads the draft and records the decision."],
 ];
 
+const outcome = [
+  ["The signal", "Which account, which rule, and the one-minute window that raised it."],
+  ["The evidence", "The payments behind it, which you can download."],
+  ["The linked accounts", "Who paid whom around that account, including loops."],
+  ["A drafted brief", "What was seen, what is uncertain and what to check next."],
+  ["A recorded decision", "Who approved it and why. In Live mode it is also written to the Lakehouse."],
+];
+
+const value = [
+  ["Catch the pattern, not one payment", "Accounts that look normal payment by payment stand out together."],
+  ["Investigate sooner", "Signals are raised while payments are still streaming, not in an overnight report."],
+  ["Less manual assembly", "The investigator starts from a prepared file instead of collecting transactions by hand."],
+  ["Explainable and auditable", "The rule, evidence, drafting model and human decision stay together."],
+  ["One governed platform", "Streaming, storage, catalog and AI run on Cloudera AWC, so data is not copied around."],
+];
+
 const destinations: { id: HomeDestination; name: string; answers: string }[] = [
   {
     id: "overview",
@@ -69,6 +85,35 @@ export function Home({
           A screening signal is raised when, within one minute, an account pays
           or is paid by at least 3 different accounts for a total of 10,000 or
           more. A signal is a reason to look, not proof of wrongdoing.
+        </p>
+      </section>
+      <section className="panel">
+        <h2>What you get at the end</h2>
+        <p>
+          One case file per flagged account, ready for an investigator to decide
+          on:
+        </p>
+        <ul>
+          {outcome.map(([part, detail]) => (
+            <li key={part}>
+              <strong>{part}.</strong> {detail}
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section className="panel">
+        <h2>Why it matters to a bank</h2>
+        <ul>
+          {value.map(([point, detail]) => (
+            <li key={point}>
+              <strong>{point}.</strong> {detail}
+            </li>
+          ))}
+        </ul>
+        <p>
+          This demo runs on synthetic data and has not measured savings or
+          detection accuracy. A pilot would measure time from signal to
+          decision, and how many signals investigators confirm.
         </p>
       </section>
       <section className="panel">

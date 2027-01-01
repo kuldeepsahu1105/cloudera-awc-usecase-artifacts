@@ -61,7 +61,7 @@ continuing availability:
 | Lakehouse Engine | Actual Trino queries and app health passed; `glue`, `harmonycatalog`, `system` discovered; three dedicated Iceberg v2 tables and two graph views created; an approval was written to `case_decisions`; Flink streamed 120 rows into `payment_events` and 10 into `mule_alerts`, and a case draft read that evidence from a pinned snapshot | Longer-running ingestion and credential renewal |
 | Streams Messaging | Authenticated three-broker Kafka connection; scoped Ranger policies and both demo topics created; synthetic events published, consumed by the app and the Flink jobs, and alerts written back by detection | Keep permissions scoped |
 | Streaming Analytics | Authenticated project API connected; connector registrations verified; after the private DNS fix (section 5), all three jobs ran with completed checkpoints and produced alerts and table rows | Jobs do not restart by themselves after a failure |
-| Harmony Catalog | Existing INTERNAL `harmonycatalog` reused; native management/config/loadTable/updateTable and app metadata check passed; Flink wrote through its Iceberg REST catalog | Retain planned lineage labels until observed |
+| Harmony Catalog | Existing INTERNAL `harmonycatalog` reused; native management/config/loadTable/updateTable and app metadata check passed; Flink wrote through its Iceberg REST catalog; lineage labels updated to observed after the jobs were seen running | Labels are set by hand; reapply if the jobs or tables change |
 | AI Gateway and Inference | `axon-model-endpoint` and `maui-bedrock` report running; an authenticated synthetic prompt to `axon-model-endpoint` returned a model response and invocation ID | Confirm the intended model is approved for the data |
 | Agent Studio | Case agent published and deployed; `npm run test:draft` drafted a brief from synthetic evidence through it (section 7.4) | Approve the external model route for the data, or fix the self-hosted `axon-mule-caii` model, whose connection test fails authentication |
 | PuppyGraph | User identifies AWC Marketplace option; not installed here | Marketplace deployment and graph mapping; dummy is selected until then |
@@ -236,9 +236,11 @@ metadata. It does not create resources:
 
 ```bash
 node --env-file=.env --input-type=module <<'JS'
+import { loadPrivateEnv } from './server/private-env.js';
 import { configFromEnv } from './server/config.js';
 import { createTokenProvider } from './server/auth.js';
 import { requestJson, queryTrino } from './server/services.js';
+await loadPrivateEnv();
 const c = configFromEnv();
 const token = await createTokenProvider(c.auth, { request: requestJson }).getToken();
 const origin = new URL(c.auth.url).origin;
@@ -379,9 +381,11 @@ authorized identity's AWC configuration loaded as described in section 2:
 RANGER_ADMIN_URL=https://your-authorization-host \
 RANGER_KAFKA_SERVICE=your-kafka-service \
 node --env-file=.env --input-type=module <<'JS'
+import { loadPrivateEnv } from './server/private-env.js';
 import { configFromEnv } from './server/config.js';
 import { createTokenProvider } from './server/auth.js';
 import { requestJson } from './server/services.js';
+await loadPrivateEnv();
 const c = configFromEnv();
 const ranger = new URL(process.env.RANGER_ADMIN_URL);
 if (ranger.protocol !== 'https:' || ranger.username || ranger.password ||
@@ -512,9 +516,11 @@ uses an optimistic UUID requirement, and labels undeployed stages truthfully:
 
 ```bash
 node --env-file=.env --input-type=module <<'JS'
+import { loadPrivateEnv } from './server/private-env.js';
 import { configFromEnv } from './server/config.js';
 import { createTokenProvider } from './server/auth.js';
 import { requestJson } from './server/services.js';
+await loadPrivateEnv();
 const c = configFromEnv();
 if (!process.env.DEMO_DATA_OWNER) throw new Error('Set DEMO_DATA_OWNER first.');
 const token = await createTokenProvider(c.auth, { request: requestJson }).getToken();
@@ -526,6 +532,9 @@ const tableUrl = `${root}/v1/${prefix.split('/').map(encodeURIComponent).join('/
 const loaded = await requestJson(tableUrl, { token });
 const uuid = loaded.metadata?.['table-uuid'];
 if (!uuid) throw new Error('Expected native Iceberg table metadata.');
+// Set LINEAGE_OBSERVED=yes only after `npm run flink:jobs -- status` shows RUNNING.
+const observed = process.env.LINEAGE_OBSERVED === 'yes';
+const planned = observed ? '' : 'Planned (not deployed): ';
 await requestJson(tableUrl, {
   token, method: 'POST', headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({
@@ -533,10 +542,10 @@ await requestJson(tableUrl, {
     updates: [{ action: 'set-properties', updates: {
       owner: process.env.DEMO_DATA_OWNER,
       classification: 'synthetic,financial-demo',
-      'axon.source.status': 'awaiting-stream-deployment',
+      'axon.source.status': observed ? 'observed-running' : 'awaiting-stream-deployment',
       'axon.lineage': JSON.stringify([
-        `Planned (not deployed): Streams Messaging:${c.paymentsTopic}`,
-        'Planned (not deployed): Streaming Analytics:axon-lakehouse-v1',
+        `${planned}Streams Messaging:${c.paymentsTopic}`,
+        `${planned}Streaming Analytics:axon_mule_payments_lakehouse`,
         `Harmony Catalog:${c.harmony.warehouse}`,
         `Lakehouse Engine:${c.trino.catalog}.${c.trino.schema}.${c.trino.table}`
       ])
@@ -550,9 +559,9 @@ JS
 Use the management API only for catalog administration. Its observed catalog
 record uses `storageConfigInfo`, not a guessed `storageConfig` field. Do not
 recreate an existing catalog or assume the warehouse name is always `axon`.
-After actual stream acceptance, update planned lineage/status using the same
-native mechanism with the observed job/topic identities; properties alone do
-not create lineage execution or Ranger grants.
+After actual stream acceptance, rerun the block above with `LINEAGE_OBSERVED=yes`
+to replace the planned lineage/status labels with the running job and topic.
+Properties alone do not create lineage execution or Ranger grants.
 
 ## 5. Cloudera Streaming Analytics (CSA): setup and SQL jobs
 
@@ -808,10 +817,19 @@ revoke `axon-mule-flink-demo` under **My Profile → Access keys**, then delete
 | `axon_mule_alerts_lakehouse` | `flink-alerts-lakehouse.sql` | `axon-flink-lakehouse-v1` |
 
 The command uses the SSB project `ffffffff` (`ssb_default`), which must be your
-active project in the SQL console. It was verified on coedemoga that this API
-can create, start, report, stop and delete a SQL job. **The three demo jobs
-themselves have not yet run on AWC**, so connector, OAuth-callback and watermark
-behaviour still need a live check.
+active project in the SQL console. All three jobs have run on coedemoga with
+completed checkpoints.
+
+The sources resume from their committed consumer-group offsets, so
+`npm run flink:jobs -- deploy` after a stop does not replay old payments (a new
+group starts from the earliest record). Jobs do not restart by themselves: run
+`npm run flink:jobs -- status` before a demo. A one-minute window closes only
+when a later payment arrives, so publish a second batch a minute or two after the
+first to see its signals.
+
+The alert sink is at-least-once (idempotent producers need an extra cluster
+grant), so `mule_alerts` can hold identical rows. The app deduplicates by alert
+ID; use `SELECT DISTINCT` in your own queries.
 
 Set `STREAMING_API_URL` to the CSA origin shown above. A successful authenticated
 project API check displays **connected**, even before jobs exist; the banner

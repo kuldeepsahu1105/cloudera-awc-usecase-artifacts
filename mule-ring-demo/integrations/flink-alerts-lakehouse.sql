@@ -31,7 +31,8 @@ CREATE TEMPORARY TABLE alerts_source (
   'properties.bootstrap.servers' = '${KAFKA_BROKERS}',
   'properties.group.id' = 'axon-flink-lakehouse-v1',
   ${KAFKA_SECURITY_PROPERTIES}
-  'scan.startup.mode' = 'earliest-offset',
+  'scan.startup.mode' = 'group-offsets',
+  'properties.auto.offset.reset' = 'earliest',
   'format' = 'json',
   'json.fail-on-missing-field' = 'true',
   'json.ignore-parse-errors' = 'false'

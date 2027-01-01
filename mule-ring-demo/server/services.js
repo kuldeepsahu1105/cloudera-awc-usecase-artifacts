@@ -123,6 +123,7 @@ export function createServices(
   let retryTimer;
   let attempts = 0;
   let lastConsumedAt = null;
+  let agentDraftedAt = null;
   const table = `${config.trino.catalog}.${config.trino.schema}.${config.trino.table}`;
   const requireEndpoint = (service, name) => {
     if (!service.url)
@@ -358,22 +359,28 @@ export function createServices(
       // Bounded so a small model's context window is not exceeded.
       const boundedEvidence = () => {
         const payments = evidence.payments.slice(0, 60);
+        const omitted = evidence.payments.length - payments.length;
         return {
           ...evidence,
           payments,
-          payments_omitted: evidence.payments.length - payments.length,
+          payments_omitted: omitted,
+          limitations: omitted
+            ? [
+                ...(evidence.limitations ?? []),
+                `Only the ${payments.length} most recent of ${evidence.payments.length} evidence payments are listed for drafting; graph enrichment used all of them.`,
+              ]
+            : evidence.limitations,
         };
       };
       if (!agent.url && agent.chatUrl) {
-        return {
-          ...(await studio({
-            chatUrl: agent.chatUrl,
-            token: agent.token || (await auth.getToken()),
-            model: agent.chatModel,
-            input: `${instruction}\n\nEvidence JSON:\n${JSON.stringify(boundedEvidence())}`,
-          })),
-          drafted_by: "Agent Studio agent",
-        };
+        const result = await studio({
+          chatUrl: agent.chatUrl,
+          token: agent.token || (await auth.getToken()),
+          model: agent.chatModel,
+          input: `${instruction}\n\nEvidence JSON:\n${JSON.stringify(boundedEvidence())}`,
+        });
+        agentDraftedAt = new Date().toISOString();
+        return { ...result, drafted_by: "Agent Studio agent" };
       }
       if (!agent.url && inference.url) {
         const result = await post(
@@ -405,15 +412,14 @@ export function createServices(
         };
       }
       requireEndpoint(agent, "Agent Studio invocation adapter or AI Inference");
-      return {
-        ...draftSchema.parse(
-          await post(agent.url, agent.token, {
-            instruction: `${instruction} Return narrative, model and invocation_id.`,
-            evidence,
-          }),
-        ),
-        drafted_by: "Agent Studio invocation adapter",
-      };
+      const result = draftSchema.parse(
+        await post(agent.url, agent.token, {
+          instruction: `${instruction} Return narrative, model and invocation_id.`,
+          evidence,
+        }),
+      );
+      agentDraftedAt = new Date().toISOString();
+      return { ...result, drafted_by: "Agent Studio invocation adapter" };
     },
     async health() {
       const status = (id, name, state, detail) => ({ id, name, state, detail });
@@ -545,6 +551,10 @@ export function createServices(
       };
       const agentTile = async () => {
         const tile = await agentStatus();
+        if (agentDraftedAt && tile.state !== "blocked") {
+          tile.state = "verified";
+          tile.detail = `A case draft through Agent Studio succeeded at ${agentDraftedAt}.`;
+        }
         if (!config.agent.url && !config.agent.chatUrl && config.inference.url)
           tile.detail += ` Case drafts call AI Inference (${config.inference.model}) directly, not an Agent Studio agent.`;
         return tile;

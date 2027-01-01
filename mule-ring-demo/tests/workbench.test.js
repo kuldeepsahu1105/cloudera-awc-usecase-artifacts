@@ -986,6 +986,19 @@ test("Agent Studio registry connectivity does not claim case-agent readiness", a
   );
   assert.equal(adapter.state, "configured");
   assert.match(adapter.detail, /adapter configured but not verified/);
+  const drafting = createServices(
+    configFromEnv({ ...env, AGENT_DRAFT_URL: "https://adapter.example/draft" }),
+    {},
+    {
+      request: async (url) =>
+        url.includes("llm-endpoints")
+          ? { items: [] }
+          : { narrative: "x".repeat(60), model: "m", invocation_id: "i" },
+    },
+  );
+  await drafting.draft({ payments: [] });
+  const drafted = (await drafting.health()).find((s) => s.id === "agent");
+  assert.equal(drafted.state, "verified");
   const invalid = await check({}, async () => ({}));
   assert.equal(invalid.state, "blocked");
   assert.match(invalid.detail, /registry response is invalid/);

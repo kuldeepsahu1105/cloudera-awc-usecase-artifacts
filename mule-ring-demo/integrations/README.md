@@ -54,7 +54,7 @@ Useful checks in the Lakehouse Engine query editor:
 
 ```sql
 SHOW TABLES FROM harmonycatalog.axon_fraud;
-SELECT * FROM harmonycatalog.axon_fraud.mule_alerts ORDER BY window_end DESC LIMIT 20;
+SELECT DISTINCT * FROM harmonycatalog.axon_fraud.mule_alerts ORDER BY window_end DESC LIMIT 20;
 SELECT * FROM harmonycatalog.axon_fraud.case_decisions ORDER BY decided_at DESC;
 SELECT CAST(snapshot_id AS VARCHAR), committed_at, operation
   FROM harmonycatalog.axon_fraud."payment_events$snapshots" ORDER BY committed_at DESC;

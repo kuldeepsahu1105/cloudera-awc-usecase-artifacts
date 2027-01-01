@@ -21,7 +21,9 @@ CREATE TEMPORARY TABLE payments (
   'properties.bootstrap.servers' = '${KAFKA_BROKERS}',
   'properties.group.id' = 'axon-flink-detection-v1',
   ${KAFKA_SECURITY_PROPERTIES}
-  'scan.startup.mode' = 'earliest-offset',
+  -- A redeploy resumes where the group stopped; a new group reads from the start.
+  'scan.startup.mode' = 'group-offsets',
+  'properties.auto.offset.reset' = 'earliest',
   'format' = 'json',
   'json.fail-on-missing-field' = 'true',
   'json.ignore-parse-errors' = 'false'
