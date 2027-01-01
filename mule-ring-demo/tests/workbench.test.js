@@ -9,7 +9,7 @@ import { createStore, ingest } from "../server/store.js";
 import { createApp } from "../server/app.js";
 import { configFromEnv } from "../server/config.js";
 import { createServices, queryTrino, requestJson } from "../server/services.js";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { createTokenProvider } from "../server/auth.js";
@@ -22,6 +22,34 @@ import {
 } from "../server/sample.js";
 import { guideSections, sectionId } from "../src/guide.ts";
 import { accountAnalytics, paymentAnalytics } from "../src/analytics.ts";
+
+test("flink:key store reaches its hidden prompt", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "flink-key-"));
+  const child = spawn(
+    process.execPath,
+    [fileURLToPath(new URL("../scripts/flink-key.js", import.meta.url)), "store"],
+    {
+      cwd: directory,
+      env: {
+        ...process.env,
+        FLINK_KEY_FILE: path.join(directory, "key.json"),
+      },
+    },
+  );
+  let output = "";
+  try {
+    for (const stream of [child.stdout, child.stderr])
+      stream.on("data", (chunk) => {
+        output += chunk;
+        if (output.includes("client ID (hidden)")) child.kill();
+      });
+    await once(child, "close", { signal: AbortSignal.timeout(10000) });
+    assert.match(output, /client ID \(hidden\)/);
+  } finally {
+    child.kill();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 test("account analytics ranks accounts and counts only links between them", () => {
   const pay = (source_account_id, destination_account_id, amount) => ({

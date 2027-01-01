@@ -21,6 +21,15 @@ const save = async (values) => {
   await chmod(file, 0o600);
 };
 
+const stored = async () => {
+  try {
+    return JSON.parse(await readFile(file, "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  }
+};
+
 async function store() {
   if (await stored())
     throw new Error(`${file} already exists. Revoke or remove it first.`);
@@ -77,15 +86,6 @@ const send = (path, method = "GET", body) =>
     },
     body: body && JSON.stringify(body),
   });
-const stored = async () => {
-  try {
-    return JSON.parse(await readFile(file, "utf8"));
-  } catch (error) {
-    if (error.code === "ENOENT") return undefined;
-    throw error;
-  }
-};
-
 if (command === "create") {
   if (await stored())
     throw new Error(`${file} already exists. Revoke it before creating another.`);
