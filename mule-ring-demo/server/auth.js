@@ -27,7 +27,7 @@ export function createTokenProvider(config, { request, now = Date.now } = {}) {
       if (!config.url || !config.clientId || !config.clientSecret) {
         throw new AppError(
           503,
-          "Set AWC_TOKEN_URL, AWC_CLIENT_ID and AWC_CLIENT_SECRET for automatic access-key exchange.",
+          "Set AWC_TOKEN_URL, AWC_CLIENT_ID and AWC_CLIENT_SECRET for automatic access-key exchange, in .env or the owner-only data/private-awc-runtime.json.",
         );
       }
       if (cached && cached.expiresAt - 60000 > now()) return cached.token;

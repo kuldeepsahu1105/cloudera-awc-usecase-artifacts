@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { once } from "node:events";
@@ -47,6 +47,78 @@ test("flink:key store reaches its hidden prompt", async () => {
     assert.match(output, /client ID \(hidden\)/);
   } finally {
     child.kill();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("flink:jobs check signs in from an ordinary terminal without submitting", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "flink-jobs-"));
+  const origin = "https://awc.example.test";
+  // Preloaded into the child: logs each request and answers it locally.
+  const stub = `globalThis.fetch = async (url, options = {}) => {
+    console.log("REQ", options.method || "GET", url, options.headers.Authorization);
+    return new Response(JSON.stringify(String(url).endsWith("/token")
+      ? { access_token: "t", token_type: "Bearer", expires_in: 3600 }
+      : { jobs: [] }), { headers: { "Content-Type": "application/json" } });
+  };`;
+  try {
+    await cp(
+      fileURLToPath(new URL("../integrations", import.meta.url)),
+      path.join(directory, "integrations"),
+      { recursive: true },
+    );
+    await mkdir(path.join(directory, "data"));
+    for (const [file, prefix, name] of [
+      ["private-awc-runtime.json", "AWC", "app"],
+      ["private-flink-runtime.json", "FLINK", "flink"],
+    ])
+      await writeFile(
+        path.join(directory, "data", file),
+        JSON.stringify({
+          [`${prefix}_CLIENT_ID`]: `${name}-id`,
+          [`${prefix}_CLIENT_SECRET`]: `${name}-secret`,
+        }),
+        { mode: 0o600 },
+      );
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      [
+        "--import",
+        `data:text/javascript,${encodeURIComponent(stub)}`,
+        fileURLToPath(new URL("../scripts/flink-jobs.js", import.meta.url)),
+        "check",
+      ],
+      {
+        cwd: directory,
+        env: {
+          PATH: process.env.PATH,
+          AWC_TOKEN_URL: `${origin}/token`,
+          STREAMING_API_URL: origin,
+          KAFKA_BROKERS: "broker:9093",
+          KAFKA_SASL_MECHANISM: "oauthbearer",
+          TRINO_CATALOG: "c",
+          TRINO_SCHEMA: "s",
+          HARMONY_URL: origin,
+          HARMONY_WAREHOUSE: "w",
+          DEMO_DATA_OWNER: "o",
+        },
+      },
+    );
+    assert.match(stdout, /Nothing was submitted/);
+    assert.doesNotMatch(stdout, /secret/);
+    const basic = (pair) => `Basic ${Buffer.from(pair).toString("base64")}`;
+    const jobs = `REQ GET ${origin}/api/v2/projects/ffffffff/jobs Bearer t`;
+    assert.deepEqual(
+      stdout.split("\n").filter((line) => line.startsWith("REQ")),
+      [
+        `REQ POST ${origin}/token ${basic("app-id:app-secret")}`,
+        `REQ POST ${origin}/token ${basic("flink-id:flink-secret")}`,
+        jobs,
+        jobs,
+        jobs,
+      ],
+    );
+  } finally {
     await rm(directory, { recursive: true, force: true });
   }
 });

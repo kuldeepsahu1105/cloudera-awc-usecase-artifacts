@@ -220,8 +220,9 @@ ALLOW_SAMPLE_MODE=true
 ```
 
 Copy the endpoint values above into the corresponding `.env` fields. Store
-`AWC_CLIENT_ID` and `AWC_CLIENT_SECRET` only in the owner-readable `.env` or
-inject them at process start from your secret manager. Do not put their values in
+`AWC_CLIENT_ID` and `AWC_CLIENT_SECRET` only in the owner-readable `.env`, the
+owner-only `data/private-awc-runtime.json` (read by `npm start` and the setup and
+Flink commands), or inject them at process start from your secret manager. Do not put their values in
 shell arguments, command history or browser JavaScript. A private environment map
 may be loaded by your own launcher; no session-specific helper is required.
 
@@ -610,13 +611,26 @@ From the repository root:
 cd mule-ring-demo
 npm ci
 npm run flink:key -- store      # paste ID and secret at the hidden prompts
+npm run flink:jobs -- check     # read-only: both keys, job SQL, API access
 npm run flink:jobs -- deploy
 npm run flink:jobs -- status
 ```
 
+Two keys are involved. The **app key** (`AWC_CLIENT_ID`, `AWC_CLIENT_SECRET`)
+signs in to create the jobs. The **Flink key** from step 1 goes into the job SQL.
+Put the app key in `.env`, or in the owner-only (`chmod 600`)
+`data/private-awc-runtime.json`:
+
+```json
+{ "AWC_CLIENT_ID": "<id>", "AWC_CLIENT_SECRET": "<secret>" }
+```
+
+Create that file in an editor, not with a shell command that records the secret.
+Variables already set in the environment or `.env` take precedence.
+
 `store` writes `data/private-flink-runtime.json` (mode 0600, ignored by Git) and
-refuses to overwrite an existing file. Store the key before deploying: without
-it, `flink:jobs` puts the app's own `AWC_*` key in the job SQL. `FLINK_CLIENT_ID`
+refuses to overwrite an existing file. `check` and `deploy` stop if there is no
+Flink key, so the app key is never put in job SQL. `FLINK_CLIENT_ID`
 and `FLINK_CLIENT_SECRET`, if set in the environment, override the file.
 
 `flink:key -- create` makes the key through the API instead, but Knox returns

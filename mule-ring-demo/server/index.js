@@ -4,7 +4,9 @@ import { createServices } from "./services.js";
 import { createApp } from "./app.js";
 import { initializeSample, createSampleServices } from "./sample.js";
 import path from "node:path";
+import { loadPrivateEnv } from "./private-env.js";
 
+await loadPrivateEnv();
 const config = configFromEnv();
 const store = await createStore(config.dataDir);
 const services = createServices(config, store);

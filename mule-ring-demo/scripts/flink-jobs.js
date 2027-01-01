@@ -1,22 +1,26 @@
 // Deploy and operate the three Flink SQL jobs in Cloudera Streaming Analytics.
-// Usage: node --env-file=.env scripts/flink-jobs.js deploy|status|stop|delete [job ...]
+// Usage: node --env-file=.env scripts/flink-jobs.js check|deploy|status|stop|delete [job ...]
+// "check" tests both keys, SQL rendering and API access without submitting.
 import { readFile } from "node:fs/promises";
 import { configFromEnv } from "../server/config.js";
 import { createTokenProvider } from "../server/auth.js";
 import { requestJson } from "../server/services.js";
 import { flinkJobs } from "../server/flink.js";
+import { loadPrivateEnv } from "../server/private-env.js";
 import { renderSql } from "./sql-render.js";
 
 const [command, ...only] = process.argv.slice(2);
-if (!["deploy", "status", "stop", "delete"].includes(command))
-  throw new Error("Usage: flink-jobs.js deploy|status|stop|delete [job ...]");
+if (!["check", "deploy", "status", "stop", "delete"].includes(command))
+  throw new Error(
+    "Usage: flink-jobs.js check|deploy|status|stop|delete [job ...]",
+  );
 const selected = only.length
   ? flinkJobs.filter((job) => only.includes(job.key))
   : flinkJobs;
 if (!selected.length)
   throw new Error(`Jobs: ${flinkJobs.map((job) => job.key).join(", ")}`);
 
-const env = { ...process.env };
+const env = await loadPrivateEnv({ ...process.env });
 try {
   const key = JSON.parse(
     await readFile(
@@ -41,9 +45,24 @@ Object.assign(env, {
 const origin = config.streaming.apiUrl;
 if (!origin) throw new Error("Set STREAMING_API_URL.");
 const project = config.streaming.projectId;
-const token = await createTokenProvider(config.auth, {
-  request: requestJson,
-}).getToken();
+// The app key signs in to deploy; only the Flink key goes into job SQL.
+const submits = command === "check" || command === "deploy";
+if (submits && !(env.FLINK_CLIENT_ID && env.FLINK_CLIENT_SECRET))
+  throw new Error(
+    "No Flink runtime key. Run 'npm run flink:key -- store' first; the app key is never embedded in job SQL.",
+  );
+const signIn = (auth) =>
+  createTokenProvider(auth, { request: requestJson }).getToken();
+const token = await signIn(config.auth);
+if (command === "check") {
+  await signIn({
+    ...config.auth,
+    clientId: env.FLINK_CLIENT_ID,
+    clientSecret: env.FLINK_CLIENT_SECRET,
+  });
+  for (const { template } of selected) await renderSql(template, env);
+  console.log("Deployment key, Flink key and job SQL: OK");
+}
 const redact = (text) =>
   [env.FLINK_CLIENT_SECRET, env.AWC_CLIENT_SECRET, token]
     .filter(Boolean)
@@ -92,7 +111,7 @@ async function describe(job) {
 
 for (const { key, name, template } of selected) {
   let job = await existing(name);
-  if (command === "status") {
+  if (command === "status" || command === "check") {
     console.log(`${key}: ${await describe(job)}`);
     continue;
   }
@@ -128,5 +147,6 @@ for (const { key, name, template } of selected) {
   await new Promise((resolve) => setTimeout(resolve, 20000));
   console.log(`${key}: ${await describe(await existing(name))}`);
 }
+if (command === "check") console.log("Nothing was submitted.");
 if (command === "deploy")
   console.log("Deployed SQL contains the Flink key; delete the jobs and revoke the key after the demo.");

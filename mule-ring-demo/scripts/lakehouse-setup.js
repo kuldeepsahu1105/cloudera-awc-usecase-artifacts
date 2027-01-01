@@ -4,7 +4,9 @@ import { configFromEnv } from "../server/config.js";
 import { createTokenProvider } from "../server/auth.js";
 import { queryTrino, requestJson } from "../server/services.js";
 import { renderSql } from "./sql-render.js";
+import { loadPrivateEnv } from "../server/private-env.js";
 
+await loadPrivateEnv();
 const config = configFromEnv();
 const { catalog, schema, table } = config.trino;
 const token = await createTokenProvider(config.auth, {

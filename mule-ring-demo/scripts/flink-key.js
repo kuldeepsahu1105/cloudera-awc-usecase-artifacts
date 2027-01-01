@@ -8,6 +8,7 @@ import { Writable } from "node:stream";
 import { configFromEnv } from "../server/config.js";
 import { createTokenProvider } from "../server/auth.js";
 import { requestJson } from "../server/services.js";
+import { loadPrivateEnv } from "../server/private-env.js";
 
 const file = process.env.FLINK_KEY_FILE || "data/private-flink-runtime.json";
 const keyName = process.env.FLINK_KEY_NAME || "axon-mule-flink-demo";
@@ -65,11 +66,12 @@ async function store() {
   console.log(`Stored in ${file} (0600).`);
 }
 
-const config = configFromEnv();
 if (command === "store") {
   await store();
   process.exit(0);
 }
+await loadPrivateEnv();
+const config = configFromEnv();
 const token = await createTokenProvider(config.auth, {
   request: requestJson,
 }).getToken();

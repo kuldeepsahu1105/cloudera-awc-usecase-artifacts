@@ -5,7 +5,9 @@ import { configFromEnv } from "../server/config.js";
 import { syntheticBatch } from "../server/domain.js";
 import { createSampleServices, sampleAlerts } from "../server/sample.js";
 import { createServices } from "../server/services.js";
+import { loadPrivateEnv } from "../server/private-env.js";
 
+await loadPrivateEnv();
 const config = configFromEnv();
 if (!config.agent.url && !config.inference.url) {
   console.error(
