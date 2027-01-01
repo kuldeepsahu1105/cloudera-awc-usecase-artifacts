@@ -633,6 +633,8 @@ January 1, 2027, leaving `keycloak` as it was because it deliberately differs.
 `dns:private` covers Kafka only. Records added by hand are not in Terraform
 state: remove them before destroying a Terraform-managed zone (a zone with extra
 records cannot be deleted), and recreate them if a load balancer is replaced.
+The retained coedemoga records are listed in
+[DNS_CHANGES.md](DNS_CHANGES.md).
 
 ### Create the Flink access key and deploy the jobs
 
