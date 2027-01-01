@@ -603,54 +603,109 @@ token: the jobs use the pair to request and renew their own tokens.
 > Prefer a dedicated least-privilege user. If you must use an admin account for
 > a short demo, delete the jobs and revoke the key straight afterwards.
 
-**2. Store the key and deploy**
+**2. Get the code**
 
-From the repository root:
+For a fresh clone:
 
 ```bash
-cd mule-ring-demo
+git clone --branch kuldeepsahu1105-mule-ring-detection-demo \
+  https://github.com/kuldeepsahu1105/cloudera-awc-usecase-artifacts.git &&
+cd cloudera-awc-usecase-artifacts/mule-ring-demo &&
 npm ci
-npm run flink:key -- store      # paste ID and secret at the hidden prompts
-npm run flink:jobs -- check     # read-only: both keys, job SQL, API access
-npm run flink:jobs -- deploy
-npm run flink:jobs -- status
 ```
 
-Two keys are involved. The **app key** (`AWC_CLIENT_ID`, `AWC_CLIENT_SECRET`)
-signs in to create the jobs. The **Flink key** from step 1 goes into the job SQL.
-Put the app key in `.env`, or in the owner-only (`chmod 600`)
-`data/private-awc-runtime.json`:
+For an existing checkout, use its full path:
+
+```bash
+cd "/path/to/your/checkout/mule-ring-demo" && npm ci
+```
+
+Keep the `&&`. If `cd` fails, `npm` must not run in whatever directory you were
+in, such as another repository. Run every later command from `mule-ring-demo`.
+
+**3. Provide both keys**
+
+| Key | Settings | Used for | Where it is read from |
+|---|---|---|---|
+| App (deployment) key | `AWC_CLIENT_ID`, `AWC_CLIENT_SECRET` | Signing in to create and manage jobs | Environment, then `.env`, then `data/private-awc-runtime.json` |
+| Flink runtime key (step 1) | `FLINK_CLIENT_ID`, `FLINK_CLIENT_SECRET` | Written into the job SQL | Environment or `.env`, then `data/private-flink-runtime.json` |
+
+The first source that has a value wins. Take an ID and its secret from the same
+source. An app ID or secret already in the environment or `.env` means neither
+is read from the private file.
+
+A fresh clone has no private files. Create `.env` from the example without
+replacing an existing one, and fill it in as in
+[section 2](#2-configure-all-inputs-through-environment--secrets):
+
+```bash
+[ -f .env ] || cp .env.example .env
+chmod 600 .env
+mkdir -p data && chmod 700 data
+```
+
+Then put the app key in `.env`, or create `data/private-awc-runtime.json` in an
+editor, not with a shell command that records the secret:
 
 ```json
 { "AWC_CLIENT_ID": "<id>", "AWC_CLIENT_SECRET": "<secret>" }
 ```
 
-Create that file in an editor, not with a shell command that records the secret.
-Variables already set in the environment or `.env` take precedence.
+```bash
+chmod 600 data/private-awc-runtime.json   # if you created it
+```
 
-`store` writes `data/private-flink-runtime.json` (mode 0600, ignored by Git) and
-refuses to overwrite an existing file. `check` and `deploy` stop if there is no
-Flink key, so the app key is never put in job SQL. `FLINK_CLIENT_ID`
-and `FLINK_CLIENT_SECRET`, if set in the environment, override the file.
+Store the Flink key from hidden prompts:
 
-`flink:key -- create` makes the key through the API instead, but Knox returns
-`403 KNOX_ACCESS_DENIED` when the caller signed in with an access key, so use the
-console.
+```bash
+npm run flink:key -- store
+```
 
-**3. Verify**
+It writes `data/private-flink-runtime.json` (mode 0600, ignored by Git) and
+refuses to overwrite an existing file. `flink:key -- create` makes the key
+through the API instead, but Knox returns `403 KNOX_ACCESS_DENIED` when the
+caller signed in with an access key, so use the console.
+
+**4. Deploy**
+
+```bash
+npm run flink:jobs -- check     # optional, read-only: keys, job SQL, API access
+npm run flink:jobs -- deploy && npm run flink:jobs -- status
+```
+
+Run one deployment at a time and let it finish. The `> ... flink:jobs` banner
+that npm prints first only echoes the command; it is not success. `deploy` can
+also finish while a job is not `RUNNING`, so always read the status output.
+`check` and `deploy` stop if there is no Flink key, so the app key is never put
+in job SQL.
+
+**If something fails**
+
+| Situation | What to do |
+|---|---|
+| The key was stored successfully | Don't enter it again or rerun `npm ci` |
+| You fixed a setting, permission or engine problem | Rerun only `npm run flink:jobs -- deploy && npm run flink:jobs -- status`. Running jobs are left alone; others are recreated |
+| `store` says the file already exists | The key is already stored; continue with deploy |
+| `Set AWC_TOKEN_URL, AWC_CLIENT_ID and AWC_CLIENT_SECRET` | Set the token URL in `.env` and provide the app key (step 3) |
+| `No Flink runtime key` | Run `npm run flink:key -- store` |
+
+**5. Verify**
 
 Run `npm run flink:jobs -- status` again after a minute or two. Accept the
 deployment only when:
 
 - `detection`, `payments` and `alerts` all show `RUNNING`;
 - each shows `checkpoints completed` above 0, rising between runs, with no new
-  failures.
+  failures;
+- after publishing batches
+  ([section 13](#13-test-each-integration-and-run-the-demo)), the Flink job UI
+  shows records in and out, alerts reach the alerts topic, and
+  `npm run lakehouse:setup -- --verify` shows rows in `payment_events` and
+  `mule_alerts`.
 
-`RUNNING` alone does not prove data flow. Publish batches and check the alerts
-topic and tables ([section 13](#13-test-each-integration-and-run-the-demo)).
 If deployment fails, see [section 10](#10-troubleshooting-and-operational-limits).
 
-**4. Clean up**
+**6. Clean up**
 
 ```bash
 npm run flink:jobs -- delete    # stops and removes all three jobs

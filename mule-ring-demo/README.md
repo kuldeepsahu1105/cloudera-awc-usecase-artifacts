@@ -26,9 +26,10 @@ deterministic case template (not AI output).
 Requires Node.js 24+.
 
 ```bash
-cd mule-ring-demo
-cp .env.example .env
-# Configure .env locally. Never commit secrets.
+cd mule-ring-demo &&
+[ -f .env ] || cp .env.example .env
+# Configure .env locally. Never commit secrets. The app key may instead go in
+# the owner-only data/private-awc-runtime.json (see docs/AWC_SETUP.md).
 npm ci
 npm run build
 npm start
@@ -105,6 +106,15 @@ is not an Agent Studio agent. A running `maui-bedrock` gateway is not used.
 
 To deploy the streaming jobs, follow
 [Create the Flink access key and deploy the jobs](docs/AWC_SETUP.md#create-the-flink-access-key-and-deploy-the-jobs).
+In short, once `.env` and the app key are set up, run from `mule-ring-demo`:
+
+```bash
+npm run flink:key -- store      # once: the Flink runtime key, hidden prompts
+npm run flink:jobs -- deploy && npm run flink:jobs -- status
+```
+
+The npm banner is not success: check for `RUNNING`, rising checkpoints and
+actual input and output.
 
 See the runbook for administrator actions and both manual and environment-driven
 setup. Sample mode remains a separate working walkthrough, not proof of AWC flow.
