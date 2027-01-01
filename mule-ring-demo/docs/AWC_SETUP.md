@@ -829,7 +829,8 @@ first to see its signals.
 
 The alert sink is at-least-once (idempotent producers need an extra cluster
 grant), so `mule_alerts` can hold identical rows. The app deduplicates by alert
-ID; use `SELECT DISTINCT` in your own queries.
+ID; use `SELECT DISTINCT` in your own queries. In Live mode the Home and
+Detection overview pages show the table's row, unique and repeat counts.
 
 Set `STREAMING_API_URL` to the CSA origin shown above. A successful authenticated
 project API check displays **connected**, even before jobs exist; the banner

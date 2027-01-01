@@ -297,6 +297,15 @@ export function createServices(
         paymentSchema.parse({ ...row, amount: Number(row.amount) }),
       );
     },
+    // The app keeps one copy per alert ID; the table itself can hold repeats.
+    async alertTableCounts() {
+      const [row] = await queryTrino(
+        { ...config.trino, token: await auth.getToken() },
+        `SELECT count(*) AS total_rows, count(DISTINCT alert_id) AS unique_alerts FROM ${config.trino.catalog}.${config.trino.schema}.mule_alerts`,
+        request,
+      );
+      return { rows: Number(row.total_rows), unique: Number(row.unique_alerts) };
+    },
     async graph(payments, accountId) {
       return analyzeGraph(config.graph, payments, accountId, request);
     },
@@ -554,6 +563,15 @@ export function createServices(
         if (agentDraftedAt && tile.state !== "blocked") {
           tile.state = "verified";
           tile.detail = `A case draft through Agent Studio succeeded at ${agentDraftedAt}.`;
+        } else if (config.agent.apiUrl && tile.state === "configured") {
+          // A saved draft survives restarts; the registry was just checked above.
+          const saved = store
+            .snapshot?.()
+            .cases.find((item) => item.drafted_by?.startsWith("Agent Studio"));
+          if (saved) {
+            tile.state = "verified";
+            tile.detail = `Model registry check passed now. Last successful case draft: ${saved.created_at}.`;
+          }
         }
         if (!config.agent.url && !config.agent.chatUrl && config.inference.url)
           tile.detail += ` Case drafts call AI Inference (${config.inference.model}) directly, not an Agent Studio agent.`;

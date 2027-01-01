@@ -7,6 +7,10 @@ type Entry = {
   name: string;
   /** Health check id when this app can verify the service. */
   check?: string;
+  /** How the status is proven when it is not the service's own check. */
+  proof?: string;
+  /** This app's own server: answering this page is the check. */
+  servesPage?: boolean;
   mule?: Use;
   bank?: Use;
 };
@@ -14,6 +18,8 @@ type Entry = {
 const catalog: Entry[] = [
   {
     name: "AWC access keys and tokens (Knox)",
+    check: "lakehouse",
+    proof: "Shown by the signed-in Lakehouse query",
     mule: {
       role: "Signs the app's and Flink's service calls",
       asset: "App key, separate Flink key",
@@ -32,6 +38,8 @@ const catalog: Entry[] = [
   },
   {
     name: "Web app server",
+    servesPage: true,
+    proof: "Served this page",
     mule: {
       role: "Publishes, consumes, queries and records decisions",
       asset: "mule-ring-demo",
@@ -125,6 +133,8 @@ const catalog: Entry[] = [
   },
   {
     name: "Object storage (S3 or Object Store)",
+    check: "lakehouse",
+    proof: "Shown by the Iceberg table query",
     mule: {
       role: "Holds the Iceberg data and metadata files",
       asset: "Harmony warehouse bucket",
@@ -491,9 +501,16 @@ export function AwcCatalog({ services }: { services: Service[] }) {
                 <UseCell label="Mule-ring detection" use={entry.mule} />
                 <UseCell label="Bank branch analytics" use={entry.bank} />
                 <td data-label="Status here">
-                  <ServiceBadge
-                    service={services.find((s) => s.id === entry.check)}
-                  />
+                  {entry.servesPage ? (
+                    <span className="badge green">connected</span>
+                  ) : entry.mule ? (
+                    <ServiceBadge
+                      service={services.find((s) => s.id === entry.check)}
+                    />
+                  ) : (
+                    <span className="badge">not used here</span>
+                  )}
+                  {entry.proof && <code>{entry.proof}</code>}
                 </td>
               </tr>
             ))}

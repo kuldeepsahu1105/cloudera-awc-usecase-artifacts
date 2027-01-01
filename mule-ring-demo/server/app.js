@@ -104,6 +104,10 @@ export function createApp({
       links: config.links,
     });
   });
+  app.get("/api/alerts/table-counts", async (req, res) => {
+    const { services } = context(req);
+    res.json({ counts: (await services.alertTableCounts?.()) ?? null });
+  });
   app.post("/api/payments/preview", (req, res) =>
     res.json({
       payments: syntheticBatch(),

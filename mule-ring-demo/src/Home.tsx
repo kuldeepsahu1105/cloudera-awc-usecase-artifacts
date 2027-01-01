@@ -61,9 +61,11 @@ export function Home({
   onOpen,
   dataLabel,
   counts,
+  tableSummary,
 }: {
   onOpen: (tab: HomeDestination) => void;
   dataLabel: string;
+  tableSummary: string;
   counts: { payments: number; signals: number; drafts: number; approved: number };
 }) {
   return (
@@ -169,6 +171,7 @@ export function Home({
             <dd>{counts.approved}</dd>
           </div>
         </dl>
+        {tableSummary && <p>{tableSummary}. Each alert is shown once.</p>}
       </section>
       <section className="panel">
         <h2>Where to go</h2>

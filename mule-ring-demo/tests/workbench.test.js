@@ -986,6 +986,21 @@ test("Agent Studio registry connectivity does not claim case-agent readiness", a
   );
   assert.equal(adapter.state, "configured");
   assert.match(adapter.detail, /adapter configured but not verified/);
+  // A draft saved before a restart still counts once the registry answers.
+  const restarted = createServices(
+    configFromEnv({ ...env, AGENT_DRAFT_URL: "https://adapter.example/draft" }),
+    {
+      snapshot: () => ({
+        cases: [
+          { drafted_by: "Agent Studio agent", created_at: "2027-01-01T00:00:00Z" },
+        ],
+      }),
+    },
+    { request: async () => ({ items: [] }) },
+  );
+  const restored = (await restarted.health()).find((s) => s.id === "agent");
+  assert.equal(restored.state, "verified");
+  assert.match(restored.detail, /Last successful case draft: 2027-01-01/);
   const drafting = createServices(
     configFromEnv({ ...env, AGENT_DRAFT_URL: "https://adapter.example/draft" }),
     {},

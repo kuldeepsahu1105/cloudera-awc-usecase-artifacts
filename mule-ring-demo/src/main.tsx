@@ -192,6 +192,36 @@ function App() {
       clearInterval(timer);
     };
   }, [api]);
+  // null: no table in this mode. "unavailable": the Lakehouse query failed.
+  const [tableCounts, setTableCounts] = useState<
+    { rows: number; unique: number } | "unavailable" | null
+  >(null);
+  useEffect(() => {
+    let active = true;
+    setTableCounts(null);
+    const load = async () => {
+      try {
+        const result = await api<{
+          counts: { rows: number; unique: number } | null;
+        }>("/alerts/table-counts");
+        if (active) setTableCounts(result.counts);
+      } catch {
+        if (active) setTableCounts("unavailable");
+      }
+    };
+    void load();
+    const timer = setInterval(() => void load(), 30000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [api]);
+  const tableSummary =
+    tableCounts === null
+      ? ""
+      : tableCounts === "unavailable"
+        ? "Alerts table count unavailable"
+        : `Alerts table: ${tableCounts.rows} rows, ${tableCounts.unique} unique, ${tableCounts.rows - tableCounts.unique} repeats`;
   function changeMode(next: "live" | "sample") {
     if (next === (mode || state.data_mode || "live")) return;
     setMode(next);
@@ -613,7 +643,9 @@ function App() {
                 ? "Sample demo · local fixtures"
                 : trinoVerified
                   ? "Live AWC · Trino verified"
-                  : "Live AWC · Trino not verified"}
+                  : checked
+                    ? "Live AWC · Trino not verified"
+                    : "Live AWC · checking"}
             </span>
           </Tooltip>
         </header>
@@ -701,12 +733,14 @@ function App() {
                   ? "Sample demo mode — not live AWC"
                   : connected === 4
                     ? "Core data service checks passed"
-                    : "Live integration is not yet verified"}
+                    : checked
+                      ? "Live integration is not yet verified"
+                      : "Checking AWC services…"}
               </strong>
               <span>
                 {sample
                   ? "Payments, screening, metadata and case drafting use labeled local examples. Sample approvals and records are stored separately from live data."
-                  : `${connected}/4 data services ready. Streaming Analytics counts only while its detection job is running. Agent invocation is verified only by a saved draft. PuppyGraph provider is shown with each graph result.`}
+                  : `${checked ? `${connected}/4 data services ready. ` : ""}Streaming Analytics counts only while its detection job is running. Agent invocation is verified only by a saved draft. PuppyGraph provider is shown with each graph result.`}
               </span>
             </div>
             <button onClick={() => setTab("connections")}>
@@ -720,6 +754,7 @@ function App() {
               dataLabel={
                 sample ? "From the sample demo data." : "From the Live AWC data."
               }
+              tableSummary={tableSummary}
               counts={{
                 payments: state.payments.length,
                 signals: state.alerts.length,
@@ -751,6 +786,7 @@ function App() {
                     ? "Local reference screening"
                     : "From Streaming Analytics"}
                 </small>
+                {tableSummary && <small>{tableSummary}</small>}
               </div>
               <div>
                 <span>Under investigation</span>
