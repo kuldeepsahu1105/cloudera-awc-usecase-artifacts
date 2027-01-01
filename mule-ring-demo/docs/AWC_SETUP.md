@@ -571,25 +571,83 @@ CSA hosts the Flink computations; it consumes CSM topics:
    state **and** successful checkpoints and input/output metrics in the Flink
    job UI.
 
-### Deploy the three jobs with one command
+### Create the Flink access key and deploy the jobs
+
+**Prerequisites**
+
+- Node.js 24 or later and a clone of this repository.
+- `mule-ring-demo/.env` filled in ([section 2](#2-configure-all-inputs-through-environment--secrets)),
+  including `AWC_*`, the Kafka and Trino settings and `STREAMING_API_URL`.
+- Kafka topics created ([section 3](#3-cloudera-streams-messaging-csm-setup-topics-and-producer))
+  and Iceberg tables ready ([section 4](#4-harmony-catalog-storage-and-lakehouse-engine)).
+- A healthy Streaming Analytics engine, with `ssb_default` as your active
+  project in the SQL console.
+- The user who owns the key has the topic, consumer group, table and job access
+  listed in [section 12](#12-ranger-cross-check-for-every-component).
+
+**1. Create the key in the AWC console**
+
+1. Open the **user menu → My Profile → Access keys → Create new**.
+2. Name it `axon-mule-flink-demo`.
+3. Save the `client_id` and `client_secret` in your secret store. Do not paste
+   them into chat, tickets, source files or shell commands.
+
+Create an **access key** (a `client_id` and `client_secret` pair), not an API
+token: the jobs use the pair to request and renew their own tokens.
+
+> **Permissions and risk.** The key inherits the permissions of the user who
+> creates it. It cannot be narrowed at creation, and it does not expire. It is
+> also written into the stored job SQL. A key made by an administrator therefore
+> exposes administrator access to anyone who can read the job configuration.
+> Prefer a dedicated least-privilege user. If you must use an admin account for
+> a short demo, delete the jobs and revoke the key straight afterwards.
+
+**2. Store the key and deploy**
+
+From the repository root:
 
 ```bash
-# 1. In the AWC console, create an access key named axon-mule-flink-demo.
-# 2. Save it from a hidden prompt into data/private-flink-runtime.json (0600):
-npm run flink:key -- store
-# 3. Create and start the jobs, then check them:
+cd mule-ring-demo
+npm ci
+npm run flink:key -- store      # paste ID and secret at the hidden prompts
 npm run flink:jobs -- deploy
 npm run flink:jobs -- status
-# 4. After the demo:
-npm run flink:jobs -- delete
-npm run flink:key -- revoke   # or revoke in the console and delete the file
 ```
 
-`flink:key -- create` makes the key through the API, but Knox returns
-`403 KNOX_ACCESS_DENIED` when the caller itself signed in with an access key,
-which is why the console step is needed. Keys never expire. Without a dedicated
-key, `flink:jobs` would embed the app's own key in the stored job SQL, so always
-store one first.
+`store` writes `data/private-flink-runtime.json` (mode 0600, ignored by Git) and
+refuses to overwrite an existing file. Store the key before deploying: without
+it, `flink:jobs` puts the app's own `AWC_*` key in the job SQL. `FLINK_CLIENT_ID`
+and `FLINK_CLIENT_SECRET`, if set in the environment, override the file.
+
+`flink:key -- create` makes the key through the API instead, but Knox returns
+`403 KNOX_ACCESS_DENIED` when the caller signed in with an access key, so use the
+console.
+
+**3. Verify**
+
+Run `npm run flink:jobs -- status` again after a minute or two. Accept the
+deployment only when:
+
+- `detection`, `payments` and `alerts` all show `RUNNING`;
+- each shows `checkpoints completed` above 0, rising between runs, with no new
+  failures.
+
+`RUNNING` alone does not prove data flow. Publish batches and check the alerts
+topic and tables ([section 13](#13-test-each-integration-and-run-the-demo)).
+If deployment fails, see [section 10](#10-troubleshooting-and-operational-limits).
+
+**4. Clean up**
+
+```bash
+npm run flink:jobs -- delete    # stops and removes all three jobs
+npm run flink:key -- revoke     # revokes the stored key and removes the file
+```
+
+Delete the jobs first, because their SQL contains the key. If `revoke` fails,
+revoke `axon-mule-flink-demo` under **My Profile → Access keys**, then delete
+`data/private-flink-runtime.json`.
+
+**The three jobs**
 
 | Job | SQL | Consumer group |
 |---|---|---|

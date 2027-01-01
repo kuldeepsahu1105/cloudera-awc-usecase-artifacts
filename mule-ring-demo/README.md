@@ -102,6 +102,10 @@ Inference engine has a running `axon-model-endpoint`. When `AI_INFERENCE_URL` is
 set and no Agent Studio adapter is configured, case drafts call that endpoint
 directly and are labeled as such; one synthetic draft was verified on it. This
 is not an Agent Studio agent. A running `maui-bedrock` gateway is not used.
+
+To deploy the streaming jobs, follow
+[Create the Flink access key and deploy the jobs](docs/AWC_SETUP.md#create-the-flink-access-key-and-deploy-the-jobs).
+
 See the runbook for administrator actions and both manual and environment-driven
 setup. Sample mode remains a separate working walkthrough, not proof of AWC flow.
 
