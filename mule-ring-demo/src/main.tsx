@@ -714,7 +714,21 @@ function App() {
             </button>
           </div>
 
-          {tab === "home" && <Home onOpen={setTab} />}
+          {tab === "home" && (
+            <Home
+              onOpen={setTab}
+              dataLabel={
+                sample ? "From the sample demo data." : "From the Live AWC data."
+              }
+              counts={{
+                payments: state.payments.length,
+                signals: state.alerts.length,
+                drafts: state.cases.filter((item) => item.status === "draft").length,
+                approved: state.cases.filter((item) => item.status === "approved")
+                  .length,
+              }}
+            />
+          )}
 
           <section
             aria-label="Payment workspace"

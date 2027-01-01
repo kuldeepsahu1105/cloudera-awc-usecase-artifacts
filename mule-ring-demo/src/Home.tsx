@@ -34,9 +34,25 @@ const destinations: { id: HomeDestination; name: string; answers: string }[] = [
   },
 ];
 
-export function Home({ onOpen }: { onOpen: (tab: HomeDestination) => void }) {
+const words = [
+  ["Mule account", "An account used to receive and pass on someone else’s money."],
+  ["Screening signal", "A pattern that met the rule and deserves a look."],
+  ["Case file", "The draft summary plus the payments it is based on."],
+  ["Synthetic data", "Made-up payments. No real customers."],
+];
+
+export function Home({
+  onOpen,
+  dataLabel,
+  counts,
+}: {
+  onOpen: (tab: HomeDestination) => void;
+  dataLabel: string;
+  counts: { payments: number; signals: number; drafts: number; approved: number };
+}) {
   return (
     <div className="home">
+      <div className="home-main">
       <section className="panel">
         <h2>What this is about</h2>
         <p>
@@ -85,6 +101,30 @@ export function Home({ onOpen }: { onOpen: (tab: HomeDestination) => void }) {
           <li>Open Investigator cases, read the draft and record a decision.</li>
         </ol>
       </section>
+      </div>
+      <aside className="home-side">
+      <section className="panel">
+        <h2>Right now</h2>
+        <p>{dataLabel}</p>
+        <dl className="home-counts">
+          <div>
+            <dt>Payments</dt>
+            <dd>{counts.payments.toLocaleString()}</dd>
+          </div>
+          <div>
+            <dt>Signals</dt>
+            <dd>{counts.signals}</dd>
+          </div>
+          <div>
+            <dt>Cases to review</dt>
+            <dd>{counts.drafts}</dd>
+          </div>
+          <div>
+            <dt>Cases approved</dt>
+            <dd>{counts.approved}</dd>
+          </div>
+        </dl>
+      </section>
       <section className="panel">
         <h2>Where to go</h2>
         <ul className="home-links">
@@ -101,6 +141,18 @@ export function Home({ onOpen }: { onOpen: (tab: HomeDestination) => void }) {
           ))}
         </ul>
       </section>
+      <section className="panel">
+        <h2>Words used here</h2>
+        <dl className="home-words">
+          {words.map(([word, meaning]) => (
+            <div key={word}>
+              <dt>{word}</dt>
+              <dd>{meaning}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+      </aside>
     </div>
   );
 }
