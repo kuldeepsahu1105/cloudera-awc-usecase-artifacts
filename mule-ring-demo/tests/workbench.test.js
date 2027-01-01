@@ -22,7 +22,11 @@ import {
   sampleAlerts,
 } from "../server/sample.js";
 import { guideSections, sectionId } from "../src/guide.ts";
-import { accountAnalytics, paymentAnalytics } from "../src/analytics.ts";
+import {
+  accountAnalytics,
+  alertAnalytics,
+  paymentAnalytics,
+} from "../src/analytics.ts";
 
 test("flink:key store reaches its hidden prompt", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "flink-key-"));
@@ -195,6 +199,29 @@ test("account analytics ranks accounts and counts only links between them", () =
     [2, 0],
   ]);
   assert.deepEqual(accountAnalytics([]).flows, []);
+});
+
+test("alert charts keep fan-in and fan-out apart and order windows", () => {
+  const signal = (account_id, rule, window_start, total_amount) => ({
+    account_id,
+    rule,
+    window_start,
+    total_amount,
+  });
+  const result = alertAnalytics([
+    signal("A", "FAN_OUT", "2027-01-01 10:01:00", 10),
+    signal("B", "FAN_IN", "2027-01-01 10:00:00", 50),
+    signal("A", "FAN_IN", "2027-01-01 10:01:00", 20),
+  ]);
+  assert.deepEqual(result.flagged, [
+    { account: "B", FAN_IN: 50, FAN_OUT: 0 },
+    { account: "A", FAN_IN: 20, FAN_OUT: 10 },
+  ]);
+  assert.deepEqual(result.timeline, [
+    { start: "2027-01-01 10:00:00", FAN_IN: 1, FAN_OUT: 0 },
+    { start: "2027-01-01 10:01:00", FAN_IN: 1, FAN_OUT: 1 },
+  ]);
+  assert.deepEqual(alertAnalytics([]).timeline, []);
 });
 
 const payments = syntheticBatch(new Date("2026-12-30T12:00:30.000Z"), "test");

@@ -1024,7 +1024,8 @@ function App() {
                           <span>{alert.account_id}</span>
                           <span>
                             {alert.counterparty_count} counterparties ·{" "}
-                            {money(alert.total_amount)}
+                            {money(alert.total_amount)} · window{" "}
+                            {alert.window_start.slice(5, 16)}
                           </span>
                         </label>
                       ))}
@@ -1102,7 +1103,15 @@ function App() {
                     >
                       {item.status}
                     </span>
-                    <small>{new Date(item.created_at).toLocaleString()}</small>
+                    <small>
+                      {item.case_id.slice(0, 13)} ·{" "}
+                      {item.evidence.alert.rule.replace("_", " ")}
+                    </small>
+                    <small>
+                      {new Date(item.created_at).toLocaleString()}
+                      {item.drafted_by &&
+                        ` · ${item.drafted_by.replace(/ \(.*\)$/, "")}`}
+                    </small>
                   </button>
                 ))}
                 {!state.cases.length && (

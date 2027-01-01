@@ -1,4 +1,4 @@
-import { accountAnalytics } from "./analytics";
+import { accountAnalytics, alertAnalytics } from "./analytics";
 import { money } from "./PaymentsTable";
 import { Tooltip } from "./Tooltip";
 import type { Alert, Payment } from "./types";
@@ -21,6 +21,21 @@ export function AccountInsights({
   const span = Math.max(1, Math.max(...times) - first);
   const maxAmount = Math.max(1, ...payments.map((payment) => payment.amount));
   const empty = <p className="insight-empty">No payments in this source.</p>;
+  const { flagged, timeline, maxFlagged, maxWindow } = alertAnalytics(alerts);
+  const oneDay =
+    new Set(timeline.map((row) => row.start.slice(0, 10))).size === 1;
+  const ruleLegend = (
+    <p className="insight-legend">
+      <span>
+        <i className="rule-in" />
+        fan in
+      </span>
+      <span>
+        <i className="rule-out" />
+        fan out
+      </span>
+    </p>
+  );
   return (
     <div className="insight-grid">
       <section className="panel">
@@ -218,6 +233,98 @@ export function AccountInsights({
                 medium
               </span>
             </p>
+          </>
+        ) : (
+          <p className="insight-empty">No alerts yet.</p>
+        )}
+      </section>
+      <section className="panel">
+        <div className="section-heading">
+          <div>
+            <h2>Flagged value by account</h2>
+            <p>Alerted synthetic USD · top 8 accounts in this data mode</p>
+          </div>
+        </div>
+        {flagged.length ? (
+          <>
+            <div className="rule-chart">
+              {flagged.map((row) => {
+                const detail = `${row.account}: fan in ${money(row.FAN_IN)}, fan out ${money(row.FAN_OUT)}`;
+                return (
+                  <Tooltip key={row.account} content={detail}>
+                    <div tabIndex={0} role="img" aria-label={detail}>
+                      <span>
+                        {short(row.account)}
+                        <strong>{money(row.FAN_IN + row.FAN_OUT)}</strong>
+                      </span>
+                      <div className="rule-track">
+                        <i
+                          className="rule-in"
+                          style={{
+                            width: `${(row.FAN_IN / maxFlagged) * 100}%`,
+                          }}
+                        />
+                        <i
+                          className="rule-out"
+                          style={{
+                            width: `${(row.FAN_OUT / maxFlagged) * 100}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </Tooltip>
+                );
+              })}
+            </div>
+            {ruleLegend}
+          </>
+        ) : (
+          <p className="insight-empty">No alerts yet.</p>
+        )}
+      </section>
+      <section className="panel">
+        <div className="section-heading">
+          <div>
+            <h2>Alerts by detection window</h2>
+            <p>Latest 12 windows with alerts · window start time</p>
+          </div>
+        </div>
+        {timeline.length ? (
+          <>
+            <div className="window-chart">
+              {timeline.map((row) => {
+                const detail = `${row.start}: ${row.FAN_IN} fan in, ${row.FAN_OUT} fan out`;
+                return (
+                  <div
+                    key={row.start}
+                    tabIndex={0}
+                    role="img"
+                    aria-label={detail}
+                    title={detail}
+                  >
+                    <strong>{row.FAN_IN + row.FAN_OUT}</strong>
+                    <span className="window-bar">
+                      <i
+                        className="rule-out"
+                        style={{
+                          height: `${(row.FAN_OUT / maxWindow) * 100}%`,
+                        }}
+                      />
+                      <i
+                        className="rule-in"
+                        style={{ height: `${(row.FAN_IN / maxWindow) * 100}%` }}
+                      />
+                    </span>
+                    <small>
+                      {oneDay
+                        ? row.start.slice(11, 16)
+                        : row.start.slice(5, 16)}
+                    </small>
+                  </div>
+                );
+              })}
+            </div>
+            {ruleLegend}
           </>
         ) : (
           <p className="insight-empty">No alerts yet.</p>

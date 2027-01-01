@@ -1,4 +1,43 @@
-import type { Payment } from "./types";
+import type { Alert, Payment } from "./types";
+
+// Fan-in and fan-out stay separate: adding them would count money moving
+// through an account twice.
+export function alertAnalytics(alerts: Alert[], limit = 8) {
+  const accounts = new Map<string, { FAN_IN: number; FAN_OUT: number }>();
+  const windows = new Map<string, { FAN_IN: number; FAN_OUT: number }>();
+  for (const alert of alerts) {
+    const value = accounts.get(alert.account_id) ?? { FAN_IN: 0, FAN_OUT: 0 };
+    value[alert.rule] += alert.total_amount;
+    accounts.set(alert.account_id, value);
+    const count = windows.get(alert.window_start) ?? { FAN_IN: 0, FAN_OUT: 0 };
+    count[alert.rule]++;
+    windows.set(alert.window_start, count);
+  }
+  const flagged = [...accounts]
+    .map(([account, value]) => ({ account, ...value }))
+    .sort(
+      (a, b) =>
+        b.FAN_IN + b.FAN_OUT - a.FAN_IN - a.FAN_OUT ||
+        a.account.localeCompare(b.account),
+    )
+    .slice(0, limit);
+  const timeline = [...windows]
+    .map(([start, count]) => ({ start, ...count }))
+    .sort((a, b) => a.start.localeCompare(b.start))
+    .slice(-12);
+  return {
+    flagged,
+    timeline,
+    maxFlagged: Math.max(
+      1,
+      ...flagged.map((row) => row.FAN_IN + row.FAN_OUT),
+    ),
+    maxWindow: Math.max(
+      1,
+      ...timeline.map((row) => row.FAN_IN + row.FAN_OUT),
+    ),
+  };
+}
 
 const channelNames = ["mobile", "web", "branch"] as const;
 const channelCounts = () => ({ mobile: 0, web: 0, branch: 0 });
