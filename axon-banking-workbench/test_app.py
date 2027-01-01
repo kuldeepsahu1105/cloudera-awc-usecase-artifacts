@@ -86,6 +86,47 @@ class AWCStatusTests(unittest.TestCase):
         with patch.object(awc_resources, "_rows", return_value=[]):
             self.assertIsNone(awc_resources.storage_evidence())
 
+    def test_registry_inference_ranger_and_native_kafka_listings_follow_their_contracts(self):
+        calls = []
+
+        def fake_get(url, token, body=None, basic=None):
+            calls.append((url, body, basic))
+            return {
+                "https://m.test/api/v2/models": {"models": [{"name": "qwen"}], "next_page_token": "more"},
+                "https://i.test/api/v1alpha1/listEndpoints": {"endpoints": [{"name": "qwen-7b", "state": "Loaded",
+                                                                            "url": "https://private.test"}]},
+                "https://r.test/ranger/service/public/v2/api/service": [{"name": "trino", "type": "trino", "isEnabled": True}],
+            }[url]
+
+        env = {"AWC_RESOURCES_REGISTRY_URL": "https://m.test", "AWC_RESOURCES_INFERENCE_URL": "https://i.test",
+               "AWC_RESOURCES_RANGER_URL": "https://r.test/ranger", "AWC_RESOURCES_RANGER_USER": "reader",
+               "AWC_RESOURCES_RANGER_PASSWORD": "pw"}
+        with patch.dict(os.environ, env, clear=True), patch.object(awc_resources, "_get_json", side_effect=fake_get):
+            registry, inference, ranger = (awc_resources.api_listing(name) for name in ("registry", "inference", "ranger"))
+        self.assertIn("more are available", registry[1])
+        self.assertEqual(inference[2][0]["name"], "qwen-7b")
+        self.assertNotIn("private.test", str(inference))
+        self.assertIn(("https://i.test/api/v1alpha1/listEndpoints", {"namespace": "serving-default"}, None), calls)
+        self.assertEqual(ranger[2][0]["detail"], "trino policy service · enabled")
+        self.assertEqual(calls[-1][2], ("reader", "pw"))
+
+        admin, oauth = MagicMock(), types.SimpleNamespace(AbstractTokenProvider=object)
+        admin.KafkaAdminClient.return_value.list_topics.return_value = ["payments", "__consumer_offsets"]
+        modules = {"kafka": MagicMock(), "kafka.admin": admin, "kafka.net": MagicMock(),
+                   "kafka.net.sasl": MagicMock(), "kafka.net.sasl.oauth": oauth}
+        env = {"AWC_KAFKA_BOOTSTRAP": "broker.test:8443", "AWC_RESOURCES_MESSAGING_URL": "https://unused.test"}
+        with patch.dict(os.environ, env, clear=True), patch.dict(sys.modules, modules), \
+                patch.object(auth, "access_token", return_value="awc-token"):
+            status, _, items = awc_resources.api_listing("messaging")
+            options = admin.KafkaAdminClient.call_args.kwargs
+            self.assertEqual(options["sasl_oauth_token_provider"].token(), "awc-token")
+        self.assertEqual((status, [item["name"] for item in items]), ("Resources listed", ["payments"]))
+        self.assertEqual(options["security_protocol"], "SASL_SSL")
+        admin.KafkaAdminClient.return_value.close.assert_called_once()
+        with patch.dict(os.environ, {"AWC_KAFKA_BOOTSTRAP": "https://broker.test"}, clear=True), \
+                self.assertLogs("axon-workbench"):
+            self.assertEqual(awc_resources.api_listing("messaging")[0], "Blocked")
+
     def test_repository_examples_are_parsed_and_kept_separate_from_live_resources(self):
         with patch.dict(os.environ, {}, clear=True):
             rows = {row["id"]: row for row in awc_status.statuses("sample")["services"]}
@@ -495,7 +536,8 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(opener.open.call_count, 2)
         request = opener.open.call_args_list[0].args[0]
         self.assertEqual(request.full_url, "https://awc.example/api/v1/auth/access-keys/token")
-        self.assertIn(b"grant_type=client_credentials", request.data)
+        self.assertEqual(request.data, b"grant_type=client_credentials")
+        self.assertEqual(request.get_header("Authorization"), "Basic aWQ6c2VjcmV0")
 
     def test_jwt_is_explicit_and_never_uses_exchange(self):
         with patch.dict(os.environ, {"AXON_AUTH_MODE": "jwt", "TRINO_TOKEN": "jwt"}, clear=True), patch.object(auth, "build_opener") as opener:

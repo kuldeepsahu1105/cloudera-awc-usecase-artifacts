@@ -186,7 +186,7 @@
         <p id="awc-notice" class="awc-notice" role="status"></p>
         <div class="awc-key"><strong>What these statuses mean</strong><dl class="awc-status-legend">
           <div><dt>Verified</dt><dd>The Trino read named on the card succeeded (customer table, glue catalog listing or data file). Workloads still need checking.</dd></div>
-          <div><dt>Resources listed</dt><dd>A configured API returned the named flows, topics, jobs or DAGs. Run outcomes and health were not checked.</dd></div>
+          <div><dt>Resources listed</dt><dd>A configured API or Kafka cluster returned the named resources. Run outcomes and health were not checked.</dd></div>
           <div><dt>Reachable</dt><dd>The configured endpoint returned HTTP 2xx. Verify the actual service and workload separately.</dd></div>
           <div><dt>Not configured</dt><dd>A check URL or Trino setting is missing; the service may still exist or work.</dd></div>
           <div><dt>Blocked</dt><dd>The attempted check failed. Review its detail and suggested next step; this does not identify a single cause.</dd></div>

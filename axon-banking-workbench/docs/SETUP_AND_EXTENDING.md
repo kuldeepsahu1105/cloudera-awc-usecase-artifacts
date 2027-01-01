@@ -130,7 +130,7 @@ The page links to the configured AWC console origin and configured HTTPS service
 Select **Live Trino** and open the tab or select **Refresh connections**:
 
 - **Verified** means an authenticated Trino read succeeded, and the card says which one: the **Lakehouse** card reads `glue.core_banking_db.customer` (succeeds even if empty); the **Glue** card lists the tables visible to the app user in Trino's `glue` catalog; the **Object storage** card confirms a customer-table data file came through an object-store scheme (`s3://`, `ofs://`, …), without showing its path. None of these verifies other tables, ingestion, CDV, AI or the whole pipeline.
-- **Resources listed** means a configured API (below) returned flows, topics, jobs or DAGs. Run outcomes and service health are not checked.
+- **Resources listed** means a configured API or Kafka cluster (below) returned flows, topics, jobs, DAGs, models, endpoints or policy services. Run outcomes and service health are not checked.
 - **Reachable** means a configured HTTPS check URL returned HTTP 2xx to a GET. This is only an HTTP response: it does not prove service identity, deployment, workload or integration. The app says whether that request used its optional bearer token; it does not send the AWC access-key secret, Trino token or cookies to these URLs.
 - **Not configured** means a check URL or necessary Trino connection configuration is missing, not that the service itself is absent. **Blocked** includes a failed check and its limited reason. Configure appropriate endpoints and review server logs; redirects, including sign-in redirects, are not treated as success.
 - **Not checked by app** is used in **Sample demo** mode, where live checks are not made, and for the generator, local app, token exchange and IAM in either mode, where no separate check is implemented. Each attempted check has a timestamp. Check again after deployment changes.
@@ -143,18 +143,24 @@ Optional endpoint settings are in `.env.example`: `AWC_STATUS_DATAFLOW_URL`, `AW
 
 Service cards show two separately labelled lists. **Live resources** come from your environment. **Repository examples, not live** are parsed from this checkout (`CDF/`, `CDE/`, `CWO/`, `CLE/`, `CDV/`, `CAI/`) and do not show that anything is deployed.
 
-The Glue and storage lists need no extra settings beyond the Trino connection. The other four are opt-in. They only send GET requests and do not depend on the app having any write feature:
+The Glue and storage lists need no extra settings beyond the Trino connection. The others are opt-in, read-only, and do not depend on the app having any write feature:
 
-| Setting (API base URL) | Token | Request made | Shows |
+| Setting | Credential | Request made | Shows |
 | --- | --- | --- | --- |
-| `AWC_RESOURCES_DATAFLOW_URL` (ends `/nifi-api`) | `AWC_RESOURCES_DATAFLOW_TOKEN` | `/flow/process-groups/root` (and its only child group, if there is one) | Process groups and processor counts |
-| `AWC_RESOURCES_MESSAGING_URL` (Kafka REST Proxy v2-compatible base) | `AWC_RESOURCES_MESSAGING_TOKEN` | `/topics` | Topic names, without internal `_` topics |
-| `AWC_RESOURCES_ENGINEERING_URL` (CDE jobs API, ends `/dex/api/v1`) | `AWC_RESOURCES_ENGINEERING_TOKEN` | `/jobs` | Job names and types |
-| `AWC_RESOURCES_ORCHESTRATOR_URL` (Airflow API, ends `/api/v1` or `/api/v2`) | `AWC_RESOURCES_ORCHESTRATOR_TOKEN` | `/dags` | DAG IDs and paused state |
+| `AWC_RESOURCES_DATAFLOW_URL` (ends `/nifi-api`) | `AWC_RESOURCES_DATAFLOW_TOKEN` | `GET /flow/process-groups/root` (and its only child group, if there is one) | Process groups and processor counts |
+| `AWC_KAFKA_BOOTSTRAP` (`host:port`, SASL_SSL) | The app's AWC token (`OAUTHBEARER`) | Kafka metadata | Topic names this identity can see, without internal `_` topics |
+| `AWC_RESOURCES_MESSAGING_URL` (Kafka REST Proxy v2-compatible base; ignored when the bootstrap is set) | `AWC_RESOURCES_MESSAGING_TOKEN` | `GET /topics` | Topic names |
+| `AWC_RESOURCES_ENGINEERING_URL` (CDE jobs API, ends `/dex/api/v1`) | `AWC_RESOURCES_ENGINEERING_TOKEN` | `GET /jobs` | Job names and types |
+| `AWC_RESOURCES_ORCHESTRATOR_URL` (Airflow API, ends `/api/v1` or `/api/v2`) | `AWC_RESOURCES_ORCHESTRATOR_TOKEN` | `GET /dags` | DAG IDs and paused state |
+| `AWC_RESOURCES_REGISTRY_URL` (AI Registry domain) | `AWC_RESOURCES_REGISTRY_TOKEN` (workload JWT) | `GET /api/v2/models` | Registered model names (first page) |
+| `AWC_RESOURCES_INFERENCE_URL` (AI Inference domain) | `AWC_RESOURCES_INFERENCE_TOKEN` (workload JWT) | `POST /api/v1alpha1/listEndpoints`, a read; namespace `AWC_RESOURCES_INFERENCE_NAMESPACE` (default `serving-default`) | Endpoint names and reported state |
+| `AWC_RESOURCES_RANGER_URL` (Ranger base URL) | `AWC_RESOURCES_RANGER_USER` and `_PASSWORD`, or `_TOKEN` | `GET /service/public/v2/api/service` | Policy service names, types and enabled state, not the policies |
 
-The Banking flow export publishes to `cbs-transactions-data` and `call-center-logs`. Whether your deployment offers a Kafka REST endpoint is not confirmed; without one the card shows only the repository topics. The Banking blueprint contains no Flink job.
+**Kafka** needs `pip install -r requirements.txt` (adds `kafka-python`). The app sends its AWC token to the configured brokers over verified TLS, so set only your own cluster. The identity needs permission to describe topics. The Mule ring demo in this repository authenticated to a live AWC Kafka cluster this way with a different client library and identity; this app's listing has been tested with mocks only. The Banking flow export publishes to `cbs-transactions-data` and `call-center-logs`. The Banking blueprint contains no Flink job.
 
-These follow the public NiFi, Kafka REST Proxy v2, CDE Jobs and Airflow REST APIs and are tested against mocked responses only; **they have not been run against a live AWC deployment**. Ask your administrator for each API base URL and a read-only token. The AWC access key and Trino token are never sent to these URLs. Whether your deployment accepts bearer tokens on these APIs must be confirmed; if it does not, or the response has a different shape, the card shows **Blocked**. Only the first page (up to 100 items) is listed.
+The other listings follow the public [NiFi](https://nifi.apache.org/nifi-docs/rest-api/index.html), Kafka REST Proxy v2, CDE Jobs, Airflow, [AI Registry](https://docs.cloudera.com/machine-learning/cloud/rest-api-reference-ai-registry/index.html), [AI Inference](https://docs.cloudera.com/machine-learning/cloud/ai-inference/topics/ml-caii-list-model-endpoints-api.html) and [Ranger](https://ranger.apache.org/apidocs/resource_PublicAPIsv2.html) APIs and are tested against mocked responses only; **they have not been run against a live AWC deployment**. Ask your administrator for each base URL and a read-only credential. Apart from the Kafka bootstrap, the AWC access key and Trino token are never sent to these addresses. If your deployment rejects the credential, or the response has a different shape, the card shows **Blocked**. At most 100 items are shown.
+
+There is no listing for Data Explorer, Data Visualization or the external generator: no documented listing API was confirmed for them. They offer only the optional reachability check.
 
 ### Ranger and cloud-permission cross-check
 

@@ -1,5 +1,6 @@
 """AWC token exchange and explicit direct-JWT authentication."""
 
+import base64
 import json
 import math
 import os
@@ -46,9 +47,11 @@ def access_token():
         cache_key = (url, client_id, client_secret, os.environ.get("AWC_CA_BUNDLE"))
         if _cached_token and _cache_key == cache_key and time.monotonic() < _expires_at:
             return _cached_token
-        form = urlencode({"grant_type": "client_credentials", "client_id": client_id, "client_secret": client_secret}).encode()
+        form = urlencode({"grant_type": "client_credentials"}).encode()
+        basic = base64.b64encode(f"{client_id}:{client_secret}".encode()).decode()
         request = Request(url.rstrip("/") + "/api/v1/auth/access-keys/token", data=form,
-                          headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"})
+                          headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json",
+                                   "Authorization": f"Basic {basic}"})
         context = ssl.create_default_context(cafile=os.environ.get("AWC_CA_BUNDLE") or None)
         opener = build_opener(HTTPSHandler(context=context), NoRedirect())
         try:

@@ -71,8 +71,14 @@ def _action(service, status, sample):
                 "confirm network, TLS and customer-table read permission, then restart if configuration changed and refresh. " + verify)
     if service_id in awc_resources.APIS and status in ("Not configured", "Blocked"):
         resource_setting = awc_resources.APIS[service_id][0]
-        return (f"To list live resources, set {resource_setting} to the approved HTTPS API base and "
-                f"{resource_setting.removesuffix('_URL')}_TOKEN to a read-only token, restart, then refresh. "
+        prefix = resource_setting.removesuffix("_URL")
+        how = (f"set {resource_setting} to the approved HTTPS API base and {prefix}_TOKEN to a read-only token")
+        if service_id == "messaging":
+            how = f"set AWC_KAFKA_BOOTSTRAP to the cluster's SASL_SSL host:port (uses the app's AWC token), or {how} for a Kafka REST proxy"
+        elif service_id == "ranger":
+            how = (f"set {resource_setting} to the Ranger base URL with {prefix}_USER and {prefix}_PASSWORD "
+                   f"(or {prefix}_TOKEN) for a read-only account")
+        return (f"To list live resources, {how}, restart, then refresh. "
                 f"For a reachability check only, use {setting} and optional {setting.removesuffix('_URL')}_TOKEN. {verify}")
     if setting and status in ("Not configured", "Blocked"):
         token_setting = setting.removesuffix("_URL") + "_TOKEN"

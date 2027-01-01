@@ -4,6 +4,7 @@ Live listings come from Trino or from an administrator-approved GET API.
 Repository assets are parsed from this checkout and say nothing about deployment.
 """
 
+import base64
 import json
 import logging
 import os
@@ -27,7 +28,7 @@ def _item(name, detail=""):
     return {"name": str(name)[:160], "detail": str(detail)[:300]}
 
 
-def _get_json(url, token):
+def _get_json(url, token, body=None, basic=None):
     parsed = urlsplit(url)
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
             or parsed.query or parsed.fragment):
@@ -37,7 +38,13 @@ def _get_json(url, token):
     headers = {"Accept": "application/json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    with opener.open(Request(url, headers=headers), timeout=10) as response:
+    elif basic:
+        headers["Authorization"] = "Basic " + base64.b64encode(":".join(basic).encode()).decode()
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    with opener.open(Request(url, data=data, headers=headers), timeout=10) as response:
         body = response.read(BODY_LIMIT + 1)
     if len(body) > BODY_LIMIT:
         raise ValueError("Resource response too large")
@@ -80,11 +87,64 @@ def _kafka(base, token):
     return items, len(items)
 
 
+def _kafka_native(bootstrap, _token):
+    """List topics over the Kafka protocol, authenticating with the same AWC token as Trino."""
+    servers = [server.strip() for server in bootstrap.split(",") if server.strip()]
+    if not all(re.fullmatch(r"[A-Za-z0-9.-]+:[0-9]{1,5}", server) for server in servers):
+        raise ValueError("AWC_KAFKA_BOOTSTRAP must be host:port[,host:port]")
+    from kafka.admin import KafkaAdminClient
+    from kafka.net.sasl.oauth import AbstractTokenProvider
+
+    class Provider(AbstractTokenProvider):
+        def token(self):
+            return auth.access_token()
+
+    client = KafkaAdminClient(
+        bootstrap_servers=servers, security_protocol="SASL_SSL", sasl_mechanism="OAUTHBEARER",
+        sasl_oauth_token_provider=Provider(), ssl_cafile=os.environ.get("AWC_CA_BUNDLE") or None,
+        bootstrap_timeout_ms=10000, request_timeout_ms=10000)
+    try:
+        names = client.list_topics()
+    finally:
+        client.close()
+    items = [_item(name) for name in sorted(names) if not name.startswith("_")]
+    return items, len(items)
+
+
+def _registry(base, token):
+    payload = _get_json(f"{base}/api/v2/models", token)
+    items = [_item(model["name"], model.get("description") or "Registered model") for model in payload.get("models") or []]
+    # The API pages its results and does not report a total.
+    return items, None if payload.get("next_page_token") else len(items)
+
+
+def _inference(base, token):
+    namespace = os.environ.get("AWC_RESOURCES_INFERENCE_NAMESPACE", "").strip() or "serving-default"
+    # listEndpoints is a documented read that is sent as a POST.
+    payload = _get_json(f"{base}/api/v1alpha1/listEndpoints", token, body={"namespace": namespace})
+    items = [_item(endpoint["name"], f"State reported: {endpoint.get('state') or 'none'} · {namespace}")
+             for endpoint in payload["endpoints"]]
+    return items, len(items)
+
+
+def _ranger(base, token):
+    user = os.environ.get("AWC_RESOURCES_RANGER_USER", "")
+    password = os.environ.get("AWC_RESOURCES_RANGER_PASSWORD", "")
+    services = _get_json(f"{base}/service/public/v2/api/service", token,
+                         basic=(user, password) if user and password else None)
+    items = [_item(service["name"], f"{service.get('type', 'unknown')} policy service · "
+                   f"{'enabled' if service.get('isEnabled') else 'disabled'}") for service in services]
+    return items, len(items)
+
+
 APIS = {
     "dataflow": ("AWC_RESOURCES_DATAFLOW_URL", "NiFi process group(s)", _nifi),
     "messaging": ("AWC_RESOURCES_MESSAGING_URL", "Kafka topic(s)", _kafka),
     "engineering": ("AWC_RESOURCES_ENGINEERING_URL", "CDE job definition(s)", _cde),
     "orchestrator": ("AWC_RESOURCES_ORCHESTRATOR_URL", "Airflow DAG(s)", _airflow),
+    "registry": ("AWC_RESOURCES_REGISTRY_URL", "registered model(s)", _registry),
+    "inference": ("AWC_RESOURCES_INFERENCE_URL", "model endpoint(s)", _inference),
+    "ranger": ("AWC_RESOURCES_RANGER_URL", "Ranger policy service(s)", _ranger),
 }
 
 
@@ -93,6 +153,8 @@ def api_listing(service_id):
     if service_id not in APIS:
         return None
     setting, label, reader = APIS[service_id]
+    if service_id == "messaging" and os.environ.get("AWC_KAFKA_BOOTSTRAP", "").strip():
+        setting, reader = "AWC_KAFKA_BOOTSTRAP", _kafka_native
     base = os.environ.get(setting, "").strip().rstrip("/")
     if not base:
         return None
@@ -100,10 +162,13 @@ def api_listing(service_id):
         items, total = reader(base, os.environ.get(setting.removesuffix("_URL") + "_TOKEN"))
     except Exception:
         LOG.warning("AWC resource listing failed for %s", service_id, exc_info=True)
-        return ("Blocked", f"{setting} did not return the expected listing; check the API base URL, token, "
+        return ("Blocked", f"{setting} did not return the expected listing; check the address, credentials, "
                 "permissions, network and TLS in the server logs.", [])
     shown = items[:ITEM_LIMIT]
-    count = f"showing {len(shown)} of {total}" if total > len(shown) else str(total)
+    if total is None:
+        count = f"the first {len(shown)}; more are available"
+    else:
+        count = f"showing {len(shown)} of {total}" if total > len(shown) else str(total)
     return ("Resources listed", f"Live API returned {label}: {count}. Run outcomes and service health were not checked.", shown)
 
 
