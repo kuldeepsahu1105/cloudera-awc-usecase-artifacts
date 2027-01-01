@@ -2,6 +2,7 @@
 -- Submit as a Streaming Analytics SQL job; requires Kafka + JSON connectors.
 SET 'table.local-time-zone' = 'UTC';
 SET 'execution.checkpointing.interval' = '10s';
+${FLINK_JVM_SETTINGS}
 
 CREATE TEMPORARY TABLE payments (
   event_id STRING,

@@ -1,6 +1,7 @@
 -- Third job: copy Flink alerts into an Iceberg table through Harmony Catalog,
 -- so investigators and dashboards can query them with Trino.
 SET 'execution.checkpointing.interval' = '10s';
+${FLINK_JVM_SETTINGS}
 
 CREATE CATALOG axon WITH (
   'type' = 'iceberg',

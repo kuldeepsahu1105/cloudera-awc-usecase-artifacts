@@ -123,6 +123,60 @@ test("flink:jobs check signs in from an ordinary terminal without submitting", a
   }
 });
 
+test("dns:private only creates missing Kafka records, and only when confirmed", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "private-dns-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const calls = path.join(directory, "calls.json");
+  const record = (label) => ({
+    Name: `${label}.csm.demo.example.`,
+    Type: "A",
+    AliasTarget: { DNSName: "lb.example.", HostedZoneId: "Z", EvaluateTargetHealth: true },
+  });
+  const zone = (id, PrivateZone) => ({
+    Id: `/hostedzone/${id}`,
+    Name: "demo.example.",
+    Config: { PrivateZone },
+  });
+  // A stand-in for the AWS CLI that records any change it is asked to make.
+  await writeFile(
+    path.join(directory, "aws"),
+    `#!${process.execPath}
+const args = process.argv.slice(2);
+const out = (value) => console.log(JSON.stringify(value));
+if (args[1] === "list-hosted-zones") out(${JSON.stringify({ HostedZones: [zone("PUB", false), zone("PRV", true)] })});
+else if (args[1] === "list-resource-record-sets")
+  out({ ResourceRecordSets: args.includes("/hostedzone/PUB")
+    ? ${JSON.stringify(["kafka", "kafka-0-broker", "kafka-ui", "other"].map(record))}
+    : ${JSON.stringify([record("kafka")])} });
+else {
+  require("fs").writeFileSync(${JSON.stringify(calls)}, args[args.indexOf("--change-batch") + 1]);
+  out({ ChangeInfo: { Id: "C1", Status: "PENDING" } });
+}
+`,
+    { mode: 0o755 },
+  );
+  const run = (...args) =>
+    promisify(execFile)(
+      process.execPath,
+      [fileURLToPath(new URL("../scripts/private-dns.js", import.meta.url)), ...args],
+      {
+        cwd: directory,
+        env: {
+          PATH: `${directory}:${process.env.PATH}`,
+          KAFKA_BROKERS: "kafka.csm.demo.example:8443",
+        },
+      },
+    );
+  await assert.rejects(run("check"), (error) => error.code === 2);
+  await assert.rejects(run("apply"), /Add --yes/);
+  await assert.rejects(stat(calls), /ENOENT/);
+  await run("apply", "--yes");
+  assert.deepEqual(
+    JSON.parse(await readFile(calls, "utf8")).Changes,
+    [{ Action: "CREATE", ResourceRecordSet: record("kafka-0-broker") }],
+  );
+});
+
 test("account analytics ranks accounts and counts only links between them", () => {
   const pay = (source_account_id, destination_account_id, amount) => ({
     source_account_id,
@@ -1104,7 +1158,15 @@ test("AWC SQL renderer requires inputs, renders all artifacts and keeps secret-b
   ]) {
     const sql = await readFile(path.join(directory, "generated", name), "utf8");
     assert.match(sql, /'properties.sasl.mechanism' = 'OAUTHBEARER'/);
-    assert.match(sql, /secured\.OAuthBearerLoginCallbackHandler/);
+    // The connector relocates Kafka, so every class and property is prefixed.
+    const shaded = "org.apache.flink.kafka.shaded.org.apache.kafka";
+    for (const text of [
+      `${shaded}.common.security.oauthbearer.OAuthBearerLoginModule required`,
+      `'${shaded}.common.security.oauthbearer.OAuthBearerLoginCallbackHandler'`,
+      `'${shaded}.common.security.oauthbearer.ClientJwtValidator'`,
+      `SET 'env.java.opts.all' = '-D${shaded}.sasl.oauthbearer.allowed.urls=https://awc.example/token';`,
+    ])
+      assert.ok(sql.includes(text), text);
     assert.ok(sql.includes('clientSecret="test\\"quoted\\\\secret\'\'value"'));
     assert.doesNotMatch(sql, /\$\{/);
   }
@@ -1131,6 +1193,13 @@ test("AWC SQL renderer requires inputs, renders all artifacts and keeps secret-b
       env: { ...oauthEnv, FLINK_CLIENT_ID: "flink-id" },
     }),
     /Set both FLINK_CLIENT_ID/,
+  );
+  await assert.rejects(
+    run(process.execPath, [script], {
+      cwd: directory,
+      env: { ...oauthEnv, AWC_TOKEN_URL: "https://awc.example/a' -Dx=1" },
+    }),
+    /JVM option/,
   );
   await assert.rejects(
     run(process.execPath, [script], {

@@ -91,6 +91,13 @@ async function call(path, method = "GET", body) {
 }
 
 const jobsUrl = `/api/v2/projects/${project}/jobs`;
+// SSB's HTTP error truncates a wrapper exception; the job events hold the cause.
+const rootCause = async (jobId) => {
+  const events = await call(`${jobsUrl}/${jobId}/events`).catch(() => []);
+  const text = events.map((event) => event.message).join("\n");
+  const causes = text.match(/\b[\w.$]+(?:Exception|Error): [^\\"\n]{1,400}/g);
+  return causes ? `\nRoot cause: ${redact(causes.at(-1))}` : "";
+};
 const existing = async (name) =>
   (await call(jobsUrl)).jobs.find((job) => job.name === name);
 const stop = async (job) => {
@@ -136,14 +143,35 @@ for (const { key, name, template } of selected) {
     await call(`${jobsUrl}/${job.job_id}`, "DELETE");
   }
   const sql = (await renderSql(template, env)).replace(/^--.*\n/gm, "");
-  const body = { sql, job_config: { job_name: name } };
+  const body = {
+    sql,
+    job_config: {
+      job_name: name,
+      // Each job gets its own cluster, so its JVM options apply.
+      runtime_config: {
+        execution_mode: "APPLICATION",
+        runtime_mode: "STREAMING",
+        parallelism: 1,
+      },
+    },
+  };
   job = await call(jobsUrl, "POST", body);
   // The internal route runs the multi-statement script in one SSB session; it
   // only accepts jobs in the user's active project (ssb_default by default).
-  const result = await call(`/internal/job/${job.job_id}/execute`, "POST", body);
-  const failure = (result.responses ?? []).find((r) => r.type === "error");
+  let failure;
+  try {
+    const result = await call(
+      `/internal/job/${job.job_id}/execute`,
+      "POST",
+      body,
+    );
+    const error = (result.responses ?? []).find((r) => r.type === "error");
+    if (error) failure = redact(JSON.stringify(error).slice(0, 800));
+  } catch (error) {
+    failure = error.message;
+  }
   if (failure)
-    throw new Error(redact(`${key}: ${JSON.stringify(failure).slice(0, 800)}`));
+    throw new Error(`${key}: ${failure}${await rootCause(job.job_id)}`);
   await new Promise((resolve) => setTimeout(resolve, 20000));
   console.log(`${key}: ${await describe(await existing(name))}`);
 }

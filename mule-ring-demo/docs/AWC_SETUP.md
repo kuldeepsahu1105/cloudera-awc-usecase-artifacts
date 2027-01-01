@@ -59,7 +59,7 @@ Observations on December 30, 2026 are a snapshot, not continuing availability:
 | AWC identity / console | Real access-key exchange and authenticated deployment discovery succeeded | Keep the key valid and least-privileged; interactive console actions still require browser sign-in |
 | Lakehouse Engine | Actual Trino queries and app health passed; `glue`, `harmonycatalog`, `system` discovered; three dedicated Iceberg v2 tables and two graph views created; an approval was written to `case_decisions` | Streaming writes and payment evidence are not verified; `payment_events` has no streamed rows |
 | Streams Messaging | Authenticated three-broker Kafka connection; scoped Ranger policies and both demo topics created; 24 synthetic events published and consumed | Keep permissions scoped; verify the actual Flink jobs can consume and publish |
-| Streaming Analytics | Authenticated project API connected; Kafka/Iceberg connector registrations verified | Submit the three use-case jobs (needs a Flink access key created in the console, section 5); validate runtime dependencies, checkpoints and actual output |
+| Streaming Analytics | Authenticated project API connected; connector registrations verified; Kafka OAuth login succeeded from inside a Flink pod | Add the Kafka records to the private DNS zone (section 5), then deploy the three jobs and validate checkpoints and actual output |
 | Harmony Catalog | Existing INTERNAL `harmonycatalog` reused; native management/config/loadTable/updateTable and app metadata check passed | End-to-end streaming ingestion; retain planned lineage labels until observed |
 | AI Gateway and Inference | `axon-model-endpoint` and `maui-bedrock` report running; an authenticated synthetic prompt to `axon-model-endpoint` returned a model response and invocation ID | Confirm the intended model is approved for the data |
 | Agent Studio | Authenticated model registry API connected; a user-scoped `axon-mule-caii` entry was registered, but its model connection test fails authentication; no case agent is deployed | Configure durable, approved model authentication; deploy the case agent and verify native invocation/response mapping |
@@ -68,8 +68,8 @@ Observations on December 30, 2026 are a snapshot, not continuing availability:
 Only the dedicated schema, tables, views and their metadata were provisioned;
 existing Axon Glue tables and shared engines were not replaced. Successful
 metadata/table checks do not prove every object-store service or streaming path
-is healthy. **Live end-to-end acceptance remains blocked** by undeployed streaming
-jobs and the missing configured case agent and invocation
+is healthy. **Live end-to-end acceptance remains blocked** by streaming jobs that
+cannot yet resolve Kafka and the missing configured case agent and invocation
 adapter. Model availability alone does not establish an Agent Studio integration.
 No direct Trino inserts, local screening or template case text were used to
 disguise those gaps.
@@ -572,6 +572,60 @@ CSA hosts the Flink computations; it consumes CSM topics:
    state **and** successful checkpoints and input/output metrics in the Flink
    job UI.
 
+### Check private DNS for Kafka before deploying
+
+Do this once per AWC environment. It applies when the platform domain is a
+Route 53 **split-horizon pair**: a public and a private hosted zone with the same
+name. Inside the cluster VPC the private zone answers for that whole domain and
+never falls back to the public one. A Kafka name that exists only in the public
+zone therefore works from your laptop and fails in Flink with
+`No resolvable bootstrap urls given in bootstrap.servers`.
+
+Both the bootstrap name and **every broker name** are needed.
+
+You need the AWS CLI, a profile for the account that owns the zones, and
+`KAFKA_BROKERS` set. `check` only reads. It lists each Kafka record from the
+public zone as `present` or `MISSING` in the private zone, and exits with code 2
+if any are missing. `apply` creates only the missing `A`/`CNAME` records, as
+copies of the public ones, and never overwrites a record.
+
+> `apply` changes a zone that the whole platform uses. Get the platform or DNS
+> owner's approval first.
+
+**Interactive**
+
+```bash
+export AWS_PROFILE=<profile>
+npm run dns:private -- check
+npm run dns:private -- apply     # prompts: type "yes" to create the records
+npm run dns:private -- check     # after a few minutes: every line "present"
+```
+
+**Non-interactive** (CI or a script)
+
+```bash
+export AWS_PROFILE=<profile>              # or the standard AWS credential variables
+export KAFKA_BROKERS=<bootstrap-host>:<port>
+export PUBLIC_ZONE_ID=<id> PRIVATE_ZONE_ID=<id>   # only if several zones share the name
+npm run dns:private -- apply --yes
+npm run dns:private -- check              # exit 0 = complete, 2 = still missing
+```
+
+Without a terminal, `apply` refuses to run unless you add `--yes`.
+
+**AWS console**
+
+1. Open **Route 53 → Hosted zones** and the **public** zone for the domain.
+   Search for `kafka` and note each bootstrap and broker `A` record and its
+   load balancer.
+2. Open the **private** zone with the same name. Confirm under **Hosted zone
+   details** that it is associated with the cluster's VPC.
+3. For each name, **Create record**: type `A`, **Alias** on, route traffic to
+   **Network Load Balancer** (or the type the public record uses), the same
+   Region and load balancer.
+
+To undo, delete only the records you added from the private zone.
+
 ### Create the Flink access key and deploy the jobs
 
 **Prerequisites**
@@ -666,6 +720,11 @@ refuses to overwrite an existing file. `flink:key -- create` makes the key
 through the API instead, but Knox returns `403 KNOX_ACCESS_DENIED` when the
 caller signed in with an access key, so use the console.
 
+**Non-interactive alternative.** Skip `store` and have your secret manager set
+both keys in the environment of the command. Nothing is prompted for:
+`AWC_CLIENT_ID`, `AWC_CLIENT_SECRET`, `FLINK_CLIENT_ID` and
+`FLINK_CLIENT_SECRET`, plus the settings from `.env`.
+
 **4. Deploy**
 
 ```bash
@@ -679,6 +738,16 @@ also finish while a job is not `RUNNING`, so always read the status output.
 `check` and `deploy` stop if there is no Flink key, so the app key is never put
 in job SQL.
 
+`check`, `deploy` and `status` never prompt, so the same commands work
+interactively and in CI. For CI, run
+`npm ci && npm run flink:jobs -- deploy && npm run flink:jobs -- status` with
+the settings above, and fail the pipeline unless all three jobs report
+`RUNNING`.
+
+Jobs are deployed in **application mode**: each has its own JobManager and
+TaskManager pods, so allow capacity for three. A failed deploy prints the root
+cause from the job's events.
+
 **If something fails**
 
 | Situation | What to do |
@@ -688,6 +757,9 @@ in job SQL.
 | `store` says the file already exists | The key is already stored; continue with deploy |
 | `Set AWC_TOKEN_URL, AWC_CLIENT_ID and AWC_CLIENT_SECRET` | Set the token URL in `.env` and provide the app key (step 3) |
 | `No Flink runtime key` | Run `npm run flink:key -- store` |
+| `No resolvable bootstrap urls` | The cluster can't resolve Kafka: [check private DNS](#check-private-dns-for-kafka-before-deploying) |
+| `Timed out waiting for a node assignment` | The name resolves but Kafka isn't reachable from the pods: ask the platform owner to check the listener's ingress route |
+| `ClassNotFoundException` for a Kafka class | Custom class names must start with `org.apache.flink.kafka.shaded.` |
 
 **5. Verify**
 
@@ -753,16 +825,18 @@ KAFKA_SASL_MECHANISM=oauthbearer
 KAFKA_FLINK_SASL_MECHANISM=
 ```
 
-The renderer generates the uppercase OAUTHBEARER mechanism, secured Java OAuth
-callback, token endpoint and client-credential JAAS from `AWC_*`. The Java client
-must actually support these options on the deployed runtime. If it enforces a
-token-URL allowlist, allow only the configured token endpoint using its supported
-JVM setting; do not wildcard access or disable TLS. This SQL path is not yet
-live-accepted. For a separately configured SCRAM listener instead:
+The renderer generates the uppercase OAUTHBEARER mechanism, login callback,
+token endpoint, token validator and client-credential JAAS from `AWC_*`. The
+Flink Kafka connector relocates Kafka, so class names start with
+`org.apache.flink.kafka.shaded.`. Kafka 4 also requires the token URL on an
+allow-list; the renderer sets that JVM property to `AWC_TOKEN_URL` only, which
+takes effect in application mode. Login has succeeded from inside a Flink pod;
+consuming from Kafka is not yet verified. For a separately configured SCRAM
+listener instead:
 
 ```dotenv
 KAFKA_FLINK_SASL_MECHANISM=SCRAM-SHA-512
-KAFKA_JAAS_CONFIG='org.apache.kafka.common.security.scram.ScramLoginModule required username="<service-user>" password="<service-password>";'
+KAFKA_JAAS_CONFIG='org.apache.flink.kafka.shaded.org.apache.kafka.common.security.scram.ScramLoginModule required username="<service-user>" password="<service-password>";'
 ```
 
 Then:

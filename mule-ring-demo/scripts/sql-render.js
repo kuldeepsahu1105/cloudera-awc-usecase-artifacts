@@ -1,6 +1,9 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
+// The Flink Kafka connector relocates every Kafka class and system property.
+const shaded = "org.apache.flink.kafka.shaded.org.apache.kafka";
+
 const identifiers = new Set([
   "TRINO_CATALOG",
   "TRINO_SCHEMA",
@@ -24,12 +27,23 @@ export async function renderSql(name, env = process.env) {
     throw new Error("Set both FLINK_CLIENT_ID and FLINK_CLIENT_SECRET.");
   const clientKey = (part) =>
     `${env.FLINK_CLIENT_ID ? "FLINK" : "AWC"}_CLIENT_${part}`;
-  const kafkaSecurity = () => {
-    const mechanism = (
+  const saslMechanism = () =>
+    (
       env.KAFKA_FLINK_SASL_MECHANISM ||
       env.KAFKA_SASL_MECHANISM ||
       "scram-sha-512"
     ).toUpperCase();
+  // Kafka 4 rejects any token URL that this JVM property doesn't list. Only
+  // application-mode deployments honour per-job JVM options.
+  const jvmSettings = () => {
+    if (saslMechanism() !== "OAUTHBEARER") return "";
+    const url = required("AWC_TOKEN_URL");
+    if (/[\s'",$`\\]/.test(url))
+      throw new Error("AWC_TOKEN_URL has characters a JVM option can't carry.");
+    return `SET 'env.java.opts.all' = '-D${shaded}.sasl.oauthbearer.allowed.urls=${url}';`;
+  };
+  const kafkaSecurity = () => {
+    const mechanism = saslMechanism();
     if (
       !["OAUTHBEARER", "PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"].includes(
         mechanism,
@@ -38,7 +52,7 @@ export async function renderSql(name, env = process.env) {
       throw new Error("Unsupported Flink Kafka SASL mechanism.");
     const oauth = mechanism === "OAUTHBEARER";
     const jaas = oauth
-      ? `org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required clientId="${jaasString(required(clientKey("ID")))}" clientSecret="${jaasString(required(clientKey("SECRET")))}";`
+      ? `${shaded}.common.security.oauthbearer.OAuthBearerLoginModule required clientId="${jaasString(required(clientKey("ID")))}" clientSecret="${jaasString(required(clientKey("SECRET")))}";`
       : required("KAFKA_JAAS_CONFIG");
     return [
       ["properties.security.protocol", "SASL_SSL"],
@@ -49,11 +63,16 @@ export async function renderSql(name, env = process.env) {
             [
               "properties.sasl.login.callback.handler.class",
               env.KAFKA_FLINK_OAUTH_HANDLER ||
-                "org.apache.kafka.common.security.oauthbearer.secured.OAuthBearerLoginCallbackHandler",
+                `${shaded}.common.security.oauthbearer.OAuthBearerLoginCallbackHandler`,
             ],
             [
               "properties.sasl.oauthbearer.token.endpoint.url",
               required("AWC_TOKEN_URL"),
+            ],
+            // The default validator needs jose4j, which the connector omits.
+            [
+              "properties.sasl.oauthbearer.jwt.validator.class",
+              `${shaded}.common.security.oauthbearer.ClientJwtValidator`,
             ],
           ]
         : []),
@@ -64,6 +83,7 @@ export async function renderSql(name, env = process.env) {
   const template = await readFile(path.join("integrations", name), "utf8");
   return template.replace(/\$\{([A-Z_]+)\}/g, (_, key) => {
     if (key === "KAFKA_SECURITY_PROPERTIES") return kafkaSecurity();
+    if (key === "FLINK_JVM_SETTINGS") return jvmSettings();
     if (key === "FLINK_CREDENTIAL")
       return sqlString(
         `${required(clientKey("ID"))}:${required(clientKey("SECRET"))}`,

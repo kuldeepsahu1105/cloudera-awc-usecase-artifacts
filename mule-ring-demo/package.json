@@ -16,6 +16,7 @@
     "check": "tsc --noEmit",
     "render:awc": "node --env-file-if-exists=.env scripts/render-sql.js",
     "lakehouse:setup": "node --env-file-if-exists=.env scripts/lakehouse-setup.js",
+    "dns:private": "node --env-file-if-exists=.env scripts/private-dns.js",
     "flink:key": "node --env-file-if-exists=.env scripts/flink-key.js",
     "flink:jobs": "node --env-file-if-exists=.env scripts/flink-jobs.js"
   },

@@ -1,6 +1,7 @@
 -- Submit as a second SQL job, independent of detection.
 -- Requires version-matched Iceberg Flink runtime and S3 IO dependencies.
 SET 'execution.checkpointing.interval' = '10s';
+${FLINK_JVM_SETTINGS}
 
 CREATE CATALOG axon WITH (
   'type' = 'iceberg',
