@@ -58,6 +58,14 @@ function cacheKey(path, params) {
 
 const isStale = (fetchedAt) => Date.now() - fetchedAt >= REFRESH_AGE;
 
+async function readJSON(response) {
+  try {
+    const payload = await response.json();
+    if (payload && typeof payload === "object") return payload;
+  } catch {}
+  throw new Error(`The app server returned an unexpected response (HTTP ${response.status}). Restart the app server if it was recently updated, then retry.`);
+}
+
 async function getJSON(path, params) {
   const key = cacheKey(path, params);
   const cached = requestCache.get(key);
@@ -72,7 +80,7 @@ async function getJSON(path, params) {
   entry.promise = (async () => {
     try {
       const response = await fetch(key, {cache: "no-store"});
-      const payload = await response.json();
+      const payload = await readJSON(response);
       if (!response.ok) throw new Error(payload.error || "Unable to load data.");
       const fetchedAt = Date.now();
       entry.pending = false;
@@ -417,7 +425,7 @@ function customerLink(id) {
   if (id === null || id === undefined) return null;
   const button = el("button", "text-button", `Open customer ${id} →`);
   button.type = "button";
-  button.addEventListener("click", () => switchWorkflow("customers", String(id)));
+  button.addEventListener("click", () => navigate("customers", String(id)));
   return button;
 }
 
@@ -491,6 +499,27 @@ async function renderDetail(row) {
   } catch (error) {
     if (version === state.detailVersion) pending.textContent = `Related records unavailable: ${text(error.message)}`;
   }
+}
+
+const TABS = ["service", "customers", "transactions", "campaigns", "operations", "awc"];
+const currentTab = () => state.view === "awc" ? "awc" : state.workflow;
+
+function tabFromURL() {
+  const tab = new URLSearchParams(location.search).get("tab");
+  return TABS.includes(tab) ? tab : "service";
+}
+
+// Only the tab and an explicit source choice go in the URL; filters and record IDs never do.
+function saveLocation({push = false} = {}) {
+  const params = new URLSearchParams({tab: currentTab()});
+  if (state.source !== document.body.dataset.defaultSource) params.set("source", state.source);
+  history[push ? "pushState" : "replaceState"](null, "", `${location.pathname}?${params}${push ? "" : location.hash}`);
+}
+
+function navigate(tab, search) {
+  const previous = currentTab();
+  switchWorkflow(tab, search);
+  if (currentTab() !== previous) saveLocation({push: true});
 }
 
 function switchWorkflow(workflow, search = "") {
@@ -594,8 +623,9 @@ async function loadAWC({preserve = false} = {}) {
   if (!preserve) $("awc-services").replaceChildren(el("p", "awc-loading", "Loading service status…"));
   try {
     const response = await fetch(`/api/awc-status?${new URLSearchParams({source})}`, {cache: "no-store"});
-    const payload = await response.json();
+    const payload = await readJSON(response);
     if (!response.ok) throw new Error(payload.error || "Unable to check services.");
+    if (!Array.isArray(payload.services)) throw new Error("The app server returned an unexpected response. Restart the app server if it was recently updated, then retry.");
     if (version !== state.awcVersion || state.view !== "awc" || source !== state.source) return;
     state.awcFetchedAt = Date.now();
     $("awc-notice").textContent = source === "sample"
@@ -727,6 +757,7 @@ for (const source of ["trino", "sample"]) {
     state.source = source;
     state.page = 0;
     updateSourceButtons();
+    saveLocation();
     if (state.view === "awc") {
       $("source").className = "source";
       $("source").textContent = source === "sample" ? "●  Sample demo" : "●  Live checks";
@@ -735,7 +766,12 @@ for (const source of ["trino", "sample"]) {
   });
 }
 setupCreatorCredit(document.querySelector(".creator-credit"));
-document.querySelectorAll(".nav-item").forEach((button) => button.addEventListener("click", () => switchWorkflow(button.dataset.workflow)));
+document.querySelectorAll(".nav-item").forEach((button) => button.addEventListener("click", () => navigate(button.dataset.workflow)));
+window.addEventListener("popstate", () => {
+  // In-page anchors also fire popstate; leave the current tab and its filters alone.
+  if (tabFromURL() !== currentTab()) switchWorkflow(tabFromURL());
+  saveLocation();
+});
 $("sidebar-toggle").addEventListener("click", () => {
   const collapsed = document.querySelector(".shell").classList.toggle("sidebar-collapsed");
   const button = $("sidebar-toggle");
@@ -769,4 +805,10 @@ document.addEventListener("visibilitychange", () => {
 for (const id of ["share-view", "category-view", "activity-view", "comparison-view"]) {
   $(id).addEventListener("change", () => { if (state.data) renderChart(state.data); });
 }
-switchWorkflow("service");
+const savedSource = new URLSearchParams(location.search).get("source");
+if (savedSource === "sample" || savedSource === "trino") state.source = savedSource;
+updateSourceButtons();
+// No tab is set up yet, so a start on AWC still configures the first data tab opened later.
+state.workflow = null;
+switchWorkflow(tabFromURL());
+saveLocation();

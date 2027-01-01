@@ -267,6 +267,35 @@ test("returning to the browser refreshes only stale, idle views", () => {
   assert.equal(statusLoads, 1);
 });
 
+test("restores only known tabs and keeps filters and record IDs out of the URL", () => {
+  const urls = [];
+  const context = vm.createContext({
+    URLSearchParams,
+    location: {pathname: "/", search: "?tab=campaigns", hash: ""},
+    history: {pushState: (_s, _t, url) => urls.push(url), replaceState: (_s, _t, url) => urls.push(url)},
+    document: {body: {dataset: {defaultSource: "trino"}}},
+    state: {view: "workflow", workflow: "customers", source: "trino", filters: {customer_id: "1008"}},
+  });
+  const source = readFileSync(`${__dirname}/app.js`, "utf8");
+  vm.runInContext(source.slice(source.indexOf("const TABS"), source.indexOf("function navigate(")), context);
+  assert.equal(context.tabFromURL(), "campaigns");
+  for (const search of ["", "?tab=unknown", "?tab=__proto__"]) {
+    context.location.search = search;
+    assert.equal(context.tabFromURL(), "service");
+  }
+  context.saveLocation({push: true});
+  assert.equal(urls.at(-1), "/?tab=customers");
+  Object.assign(context.state, {view: "awc", source: "sample"});
+  context.location.hash = "#awc-setup";
+  context.saveLocation();
+  assert.equal(urls.at(-1), "/?tab=awc&source=sample#awc-setup");
+});
+
+test("reports non-JSON API responses without exposing parser errors", async () => {
+  const c = client(async () => ({ok: false, status: 404, json: async () => { throw new SyntaxError("Unexpected token '<'"); }}));
+  await assert.rejects(c.get("/api/workflow", {source: "trino"}), /unexpected response \(HTTP 404\)\. Restart the app server/);
+});
+
 test("creator credit supports hover, keyboard and touch dismissal", () => {
   const handlers = () => ({
     events: {},

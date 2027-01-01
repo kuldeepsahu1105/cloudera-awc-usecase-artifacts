@@ -272,6 +272,7 @@ Static HTML/JS/CSS updates need a browser refresh. Python, dependencies and envi
 | Symptom | Investigate |
 | --- | --- |
 | 400 or invalid source | Use `trino`/`sample`; ensure matching frontend/backend revisions and no unresolved HTML placeholders |
+| "Unexpected response (HTTP …)" | The running server is probably older than the files it serves; restart `app.py` and reload. Also check for a proxy or a different process on that port |
 | 503 on live, sample works | AWC access key/JWT, console origin, Trino hostname, TLS, table policies and server logs |
 | One chart or detail section unavailable | Check `analytics_errors`/`section_errors`, queried columns and related-table permissions |
 | Unexpected totals | Clear filters; check ingestion, joins, repeated fact rows and dashboard dataset grain |
