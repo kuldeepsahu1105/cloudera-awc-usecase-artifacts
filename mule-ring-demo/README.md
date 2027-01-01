@@ -90,16 +90,15 @@ The browser never receives AWC credentials or bearer tokens.
 AWC access-key exchange, authenticated Trino/Harmony table checks and Kafka
 TLS/OAUTHBEARER authentication have been verified against the configured AWC.
 Two dedicated Kafka topics and scoped Ranger policies were created; one batch of
-24 synthetic events was published and consumed by the live app. CSA's project
-API is connected, but the three streaming jobs are not running: the Flink pods
-cannot resolve Kafka until its records are added to the private DNS zone
-([runbook](docs/AWC_SETUP.md#check-private-dns-for-kafka-before-deploying),
-`npm run dns:private -- check`).
-The dedicated `harmonycatalog.axon_fraud` Iceberg tables (`payment_events`,
-`mule_alerts`, `case_decisions`) and graph views exist, and an investigator
-approval was written to `case_decisions`. Streamed payment rows have not been
-populated through a bypass. **Full live acceptance is blocked:** the streaming
-jobs are not running, and this workload has no deployed case agent.
+24 synthetic events was published and consumed by the live app. After the private
+DNS fix
+([runbook](docs/AWC_SETUP.md#check-private-dns-for-kafka-before-deploying)),
+the three CSA streaming jobs ran: published events reached `payment_events`,
+detection raised fan-in and fan-out alerts, and those reached `mule_alerts`.
+A case draft then read that evidence from a pinned Iceberg snapshot, and an
+investigator approval was written to `case_decisions` in an earlier test.
+**Still not integrated:** this workload has no deployed case agent, and the graph
+is a labelled stand-in for PuppyGraph.
 The existing model was registered in Agent Studio, but its connection test
 still fails authentication. AWC's separate AI Gateway and
 Inference engine has a running `axon-model-endpoint`. When `AI_INFERENCE_URL` is
@@ -121,6 +120,9 @@ actual input and output.
 
 See the runbook for administrator actions and both manual and environment-driven
 setup. Sample mode remains a separate working walkthrough, not proof of AWC flow.
+
+The open tab is kept across a page refresh in session storage (the tab name only).
+A new browser tab opens on the overview.
 
 Menu changes reuse the existing workspace; they do not reload the document or
 query AWC. A five-second background poll reads only the local consumed-event

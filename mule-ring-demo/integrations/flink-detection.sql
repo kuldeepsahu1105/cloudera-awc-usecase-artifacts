@@ -44,6 +44,8 @@ CREATE TEMPORARY TABLE alerts (
   'properties.bootstrap.servers' = '${KAFKA_BROKERS}',
   ${KAFKA_SECURITY_PROPERTIES}
   'format' = 'json',
+  -- Idempotent producers need a cluster-level grant; at-least-once does not.
+  'properties.enable.idempotence' = 'false',
   'sink.delivery-guarantee' = 'at-least-once'
 );
 

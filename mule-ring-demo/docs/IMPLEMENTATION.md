@@ -59,16 +59,17 @@ The workload originally received Kafka `TOPIC_AUTHORIZATION_FAILED` (29).
 Scoped Ranger policies now grant the workload access to the two exact demo topics
 and three consumer groups; both topics were created and a batch of 24 synthetic
 events was published to and consumed from live Kafka. No payments were directly
-inserted into Trino or substituted from Sample mode. CSA project and connector
-APIs work, including registered Kafka/Iceberg connectors, but the two use-case
-jobs have not been submitted. A user-scoped `axon-mule-caii` model entry was
+inserted into Trino or substituted from Sample mode. On January 1, 2027, after the
+private DNS records were added, the three CSA jobs (detection, payment ingestion,
+alert ingestion) ran with completed checkpoints and produced alerts and Iceberg
+rows. A user-scoped `axon-mule-caii` model entry was
 registered in Agent Studio without a stored secret; its connection test fails
 authentication, and no case agent has been deployed. Separately, AWC AI Gateway
 and Inference reports `axon-model-endpoint` and
 `maui-bedrock` running; an authenticated synthetic prompt to the former returned
 a model response and invocation ID. That is not an Agent Studio case-agent
-invocation. CSA job deployment and Agent Studio model authentication, case-agent
-deployment and a verified invocation adapter are still needed before end-to-end
+invocation. Agent Studio model authentication, case-agent deployment and a
+verified invocation adapter are still needed before end-to-end
 live flow can be accepted. PuppyGraph remains the authorized dummy,
 not an installed Marketplace engine. Planned CSM/CSA lineage is explicitly
 marked not deployed; metadata properties are not Ranger policies.

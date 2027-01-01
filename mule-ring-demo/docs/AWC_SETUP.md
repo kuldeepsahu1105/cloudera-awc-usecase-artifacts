@@ -52,15 +52,16 @@ PuppyGraph supplies structural ring evidence. Neither establishes criminal inten
 
 ## Current evidence and blockers
 
-Observations on December 30, 2026 are a snapshot, not continuing availability:
+Observations from December 30, 2026 to January 1, 2027 are a snapshot, not
+continuing availability:
 
 | Component | Evidence | Still required |
 |---|---|---|
 | AWC identity / console | Real access-key exchange and authenticated deployment discovery succeeded | Keep the key valid and least-privileged; interactive console actions still require browser sign-in |
-| Lakehouse Engine | Actual Trino queries and app health passed; `glue`, `harmonycatalog`, `system` discovered; three dedicated Iceberg v2 tables and two graph views created; an approval was written to `case_decisions` | Streaming writes and payment evidence are not verified; `payment_events` has no streamed rows |
-| Streams Messaging | Authenticated three-broker Kafka connection; scoped Ranger policies and both demo topics created; 24 synthetic events published and consumed | Keep permissions scoped; verify the actual Flink jobs can consume and publish |
-| Streaming Analytics | Authenticated project API connected; connector registrations verified; Kafka OAuth login succeeded from inside a Flink pod | Add the Kafka records to the private DNS zone (section 5), then deploy the three jobs and validate checkpoints and actual output |
-| Harmony Catalog | Existing INTERNAL `harmonycatalog` reused; native management/config/loadTable/updateTable and app metadata check passed | End-to-end streaming ingestion; retain planned lineage labels until observed |
+| Lakehouse Engine | Actual Trino queries and app health passed; `glue`, `harmonycatalog`, `system` discovered; three dedicated Iceberg v2 tables and two graph views created; an approval was written to `case_decisions`; Flink streamed 120 rows into `payment_events` and 10 into `mule_alerts`, and a case draft read that evidence from a pinned snapshot | Longer-running ingestion and credential renewal |
+| Streams Messaging | Authenticated three-broker Kafka connection; scoped Ranger policies and both demo topics created; synthetic events published, consumed by the app and the Flink jobs, and alerts written back by detection | Keep permissions scoped |
+| Streaming Analytics | Authenticated project API connected; connector registrations verified; after the private DNS fix (section 5), all three jobs ran with completed checkpoints and produced alerts and table rows | Jobs do not restart by themselves after a failure |
+| Harmony Catalog | Existing INTERNAL `harmonycatalog` reused; native management/config/loadTable/updateTable and app metadata check passed; Flink wrote through its Iceberg REST catalog | Retain planned lineage labels until observed |
 | AI Gateway and Inference | `axon-model-endpoint` and `maui-bedrock` report running; an authenticated synthetic prompt to `axon-model-endpoint` returned a model response and invocation ID | Confirm the intended model is approved for the data |
 | Agent Studio | Authenticated model registry API connected; a user-scoped `axon-mule-caii` entry was registered, but its model connection test fails authentication; no case agent is deployed | Configure durable, approved model authentication; deploy the case agent and verify native invocation/response mapping |
 | PuppyGraph | User identifies AWC Marketplace option; not installed here | Marketplace deployment and graph mapping; dummy is selected until then |
@@ -68,9 +69,9 @@ Observations on December 30, 2026 are a snapshot, not continuing availability:
 Only the dedicated schema, tables, views and their metadata were provisioned;
 existing Axon Glue tables and shared engines were not replaced. Successful
 metadata/table checks do not prove every object-store service or streaming path
-is healthy. **Live end-to-end acceptance remains blocked** by streaming jobs that
-cannot yet resolve Kafka and the missing configured case agent and invocation
-adapter. Model availability alone does not establish an Agent Studio integration.
+is healthy. The streaming path was verified on January 1, 2027 with synthetic
+events; **full acceptance still lacks** the Agent Studio case agent and PuppyGraph.
+Model availability alone does not establish an Agent Studio integration.
 No direct Trino inserts, local screening or template case text were used to
 disguise those gaps.
 
@@ -626,6 +627,13 @@ Without a terminal, `apply` refuses to run unless you add `--yes`.
 
 To undo, delete only the records you added from the private zone.
 
+Other platform names can be missing for the same reason. On coedemoga, 41 public
+records (Kafka included) were copied into the private zone as `A` aliases on
+January 1, 2027, leaving `keycloak` as it was because it deliberately differs.
+`dns:private` covers Kafka only. Records added by hand are not in Terraform
+state: remove them before destroying a Terraform-managed zone (a zone with extra
+records cannot be deleted), and recreate them if a load balancer is replaced.
+
 ### Create the Flink access key and deploy the jobs
 
 **Prerequisites**
@@ -1151,7 +1159,8 @@ The **AWC services** tab shows the same guidance beside every service.
 | Token exchange 400/401/403/503 | Check exact contract, access-key validity, Ranger policy, endpoint and service state; no JWT fallback unless selected |
 | Kafka blocked | Check broker listener routing, CA, mechanism and topic/group ACLs; the app retries automatically (restart only after changing `.env`) |
 | Kafka error 29 despite valid OAuth | Ask the Ranger/Kafka administrator for scoped Create/Describe and producer/consumer/group permissions; authentication alone does not grant authorization |
-| No alert despite published events | Inspect job failure, late events, minute boundary split, watermark progress and idle partitions |
+| No alert despite published events | Inspect job failure, late events, minute boundary split, watermark progress and idle partitions. A one-minute window closes only when later events arrive, so publish a second batch |
+| A Flink job is `STOPPED` with `ClusterAuthorizationException` | Its Kafka producer is idempotent, which needs a cluster grant. The detection SQL disables it; redeploy with `npm run flink:jobs -- deploy detection` |
 | Table evidence missing | Check Iceberg connector compatibility, checkpoints, Harmony grants, storage health and Trino catalog |
 | Harmony 403 or missing properties | Fix Ranger grants; apply governance properties; `glue` is not a Harmony catalog |
 | PuppyGraph query blocked | Check graph labels, IDs, WSS/TinkerPop version, credentials and underlying data-source access |

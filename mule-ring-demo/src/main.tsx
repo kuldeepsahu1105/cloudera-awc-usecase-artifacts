@@ -72,6 +72,16 @@ const pageTitles: Record<Tab, string> = {
   cases: "Investigator case files",
   connections: "AWC services",
 };
+const tabKey = "axon-mule-tab";
+function storedTab(): Tab {
+  try {
+    const value = sessionStorage.getItem(tabKey);
+    if (value && Object.hasOwn(pageTitles, value)) return value as Tab;
+  } catch {
+    // Blocked storage falls through to the default.
+  }
+  return "overview";
+}
 const serviceIcons = [
   Radio,
   Activity,
@@ -83,9 +93,14 @@ const serviceIcons = [
 ];
 
 function App() {
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>(storedTab);
   useEffect(() => {
     document.title = `${pageTitles[tab]} | Project Axon`;
+    try {
+      sessionStorage.setItem(tabKey, tab);
+    } catch {
+      // Storage can be blocked; the app then opens on the overview.
+    }
   }, [tab]);
   const [mode, setMode] = useState<"live" | "sample" | null>(null);
   const [state, setState] = useState<State>(empty);
