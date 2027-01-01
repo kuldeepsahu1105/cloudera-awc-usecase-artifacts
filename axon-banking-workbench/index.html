@@ -7,6 +7,7 @@
   <title>Banking Analytics</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
+  <script src="/actions.js" defer></script>
 </head>
 <body data-default-source="__AXON_SOURCE__">
   <a class="skip-link" href="#main-content">Skip to content</a>
@@ -29,7 +30,7 @@
         <button class="nav-item" data-workflow="operations" aria-label="Branch operations"><span class="nav-icon">▤</span><span class="nav-label">Branch operations<small class="nav-description">Daily records &amp; branch tasks</small></span></button>
         <button class="nav-item" data-workflow="awc" aria-label="AWC services"><span class="nav-icon">◇</span><span class="nav-label">AWC services<small class="nav-description">Connections &amp; integration</small></span></button>
       </nav>
-      <div class="sidebar-bottom"><span class="sidebar-dot"></span><span>Created by Partner SE Team<br><small>Kuldeep Sahu and CoE Team<br>Read-only · Project Axon</small></span></div>
+      <div class="sidebar-bottom"><span class="sidebar-dot"></span><span>Created by Partner SE Team<br><small>Kuldeep Sahu and CoE Team<br>Project Axon</small></span></div>
     </aside>
     <main id="main-content" tabindex="-1">
       <div class="page-heading">
@@ -91,6 +92,7 @@
           <a href="#awc-figures">Figures</a>
           <a href="#awc-setup">Setup</a>
           <a href="#awc-docs">Documentation</a>
+          <a href="#awc-actions">Actions</a>
           <a href="#awc-connections">Service status</a>
         </nav>
         <section id="awc-architecture" class="awc-section" aria-labelledby="awc-architecture-title">
@@ -103,7 +105,7 @@
             <li><strong>Query</strong><span>Lakehouse Engine / Trino</span></li>
             <li><strong>Explore</strong><span>Banking Analytics or separate CDV dashboards</span></li>
           </ol>
-          <p class="awc-explanation"><strong>Web app:</strong> browser → local Python server → authenticated read-only Trino queries. The server holds credentials; the browser does not receive them. CDV has independent filters. Optional Spark / Airflow summaries and CDV AI Visual are separate from this app.</p>
+          <p class="awc-explanation"><strong>Web app:</strong> browser → local Python server → authenticated Trino queries. Data views only read; <a href="#awc-actions">optional actions</a> are separate and off by default. The server holds credentials; the browser does not receive them. CDV has independent filters. Optional Spark / Airflow summaries and CDV AI Visual are separate from this app.</p>
           <p class="awc-explanation"><strong>Access and governance:</strong> live Trino queries require an AWC identity. The local server normally exchanges a provisioned AWC access key for a token; a direct JWT is an alternative. Configure these on the server with your AWC administrator's guidance, not in the browser; this app does not request a browser access token. AWS IAM governs applicable S3/Glue identities, while Apache Ranger policies within Unified Data Fabric may govern access in the deployment. Neither an endpoint response nor this page verifies all permissions.</p>
           <p class="awc-explanation"><strong>Blueprint extras:</strong> Data Explorer prepares and explores tables; Data Engineering (Spark) builds the call-center summary and Workflow Orchestrator (Airflow) schedules it. Data Visualization, AI Registry and AI Inference support a separate dashboard and AI Visual. The DataFlow export also publishes transaction and call-center records to two Kafka topics. These are not required to run this web app against compatible tables. The Banking blueprint has no Flink job; Streaming Analytics belongs to the separate Mule ring-detection use case.</p>
         </section>
@@ -129,6 +131,16 @@
           </div>
           <p id="awc-console" class="awc-explanation">Loading configured AWC console link…</p>
           <p class="awc-explanation">Service cards link to configured endpoint origins when available. They may not open a service console; sign in using your organization's approved method.</p>
+        </section>
+        <section id="awc-actions" class="awc-section" aria-labelledby="awc-actions-title">
+          <h3 id="awc-actions-title">Optional actions</h3>
+          <p>These change things, so each is off until an administrator enables it on the server. Nothing runs until you review the target and effect, then confirm. Actions always target the live environment, even when Sample demo is selected. Source banking tables are never edited.</p>
+          <div id="action-identity" class="awc-action-identity" hidden>
+            <label class="awc-field"><span>Your name (audit log)</span><input id="action-operator" maxlength="60" autocomplete="name"></label>
+            <label class="awc-field"><span>Operator key</span><input id="action-key" type="password" autocomplete="off"></label>
+            <p>The operator key shows you may use this server; it does not verify your identity. AWC permissions apply to the server's credentials, not to you.</p>
+          </div>
+          <div id="action-list" class="awc-services"></div>
         </section>
         <section id="awc-connections" aria-labelledby="awc-connections-title">
         <div class="awc-connection-heading"><h3 id="awc-connections-title">Blueprint components and checks</h3><p>The generator, local app, AWS IAM, Glue and S3 are not AWC engines. Inclusion does not establish that a component is deployed or required by this app.</p></div>

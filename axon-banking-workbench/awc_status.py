@@ -31,7 +31,7 @@ SERVICES = (
     ("inference", "AI Inference", "Serves the Qwen2.5-7B model for the dashboard's AI Visual.", "CAI/", "AWC_STATUS_INFERENCE_URL"),
     ("ranger", "Unified Data Fabric (Apache Ranger)", "Apache Ranger provides access policies for connected services as part of the Unified Data Fabric blueprint.", "README.md", "AWC_STATUS_RANGER_URL"),
     ("generator", "Project Axon generator (external app)", "Serves synthetic banking records for the blueprint ingestion pipeline.", "README.md", None),
-    ("app", "Banking Analytics (local app)", "Serves this read-only interface and queries Trino on the browser's behalf.", "axon-banking-workbench/", None),
+    ("app", "Banking Analytics (local app)", "Serves this interface and queries Trino on the browser's behalf.", "axon-banking-workbench/", None),
     ("identity", "AWC token API / direct JWT", "Authenticates the app's Trino connection; direct JWT is an alternative to access-key exchange.", "axon-banking-workbench/auth.py", None),
     ("iam", "AWS IAM (external)", "Controls the AWS identities and permissions used for storage and catalog access.", "README.md, CDE/", None),
 )

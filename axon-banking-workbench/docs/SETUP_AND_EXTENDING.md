@@ -29,7 +29,7 @@ flowchart LR
     Trino --> CDV[Separate CDV dashboards]
 ```
 
-The Python process holds credentials and tokens; browsers send workflow/filter requests, never SQL or access keys. The app queries existing tables and does not deploy AWC services, ingest records, create tables or change CDV dashboards. CDV is a separate client: its filters and refresh state are not synchronized with this app.
+The Python process holds credentials and tokens; browsers send workflow/filter requests, never SQL or access keys. The app does not deploy AWC services, ingest records, create tables or change CDV dashboards. Workflow views only query existing tables; the only writes are the [optional actions](#optional-actions), which are off by default. CDV is a separate client: its filters and refresh state are not synchronized with this app.
 
 Spark summaries, Airflow scheduling and AI Visual are optional upstream capabilities documented in the repository; they are not required for these five web-app workflows. This banking app does not call an AI agent or detect mule rings. Cross-app integration would require a verified account-ID crosswalk and a permission contract.
 
@@ -162,7 +162,7 @@ These follow the public NiFi, Kafka REST Proxy v2, CDE Jobs and Airflow REST API
 
 | Scope | Principal and access to cross-check | Where / how to check |
 | --- | --- | --- |
-| Banking app / Lakehouse Engine | The mapped app/Trino user or approved group needs catalog/schema visibility and **SELECT/read** on every table and column used by the five workflows and related details. Use the complete [table list](../README.md#1-prepare-project-axon-on-awc), including `glue.core_banking_db."transaction"` and `glue.callcenter_data_s3.callcenter_interaction`. No app write privilege is required. | In Ranger **Access Manager → Resource Based Policies**, select the actual Trino/Lakehouse service; inspect matching catalog/database/table/column resource policies, assigned user/groups, read permission, enabled state, denies and audit. Service definitions vary: use the installed service's actual permission names. Run the read-only workflow and details checks below as the same user; a single customer-table check is insufficient. |
+| Banking app / Lakehouse Engine | The mapped app/Trino user or approved group needs catalog/schema visibility and **SELECT/read** on every table and column used by the five workflows and related details. Use the complete [table list](../README.md#1-prepare-project-axon-on-awc), including `glue.core_banking_db."transaction"` and `glue.callcenter_data_s3.callcenter_interaction`. No app write privilege is required unless you enable the [notes action](#optional-actions). | In Ranger **Access Manager → Resource Based Policies**, select the actual Trino/Lakehouse service; inspect matching catalog/database/table/column resource policies, assigned user/groups, read permission, enabled state, denies and audit. Service definitions vary: use the installed service's actual permission names. Run the read-only workflow and details checks below as the same user; a single customer-table check is insufficient. |
 | Data Visualization | Dashboard users/groups and the CDV service identities need the deployment-appropriate Data Connection, System, Dataset and Collection permissions. The reference blueprint's four policies are `connection`, `connection_2`, `dashboards`, `collections`. | In Ranger select the **Data Visualization** service and inspect each policy's principal, resources, permissions, enabled state and audit. [Blueprint step 8](../../README.md#step-8-configure-apache-ranger-policies-for-data-visualization) shows its wildcard / Select All example; do not copy broad grants blindly—scope them to approved resources and operations. Also check the CDV-to-Trino identity's table read policies above. |
 | DataFlow → S3/COS | The DataFlow processor's storage identity needs the approved bucket/prefix operations needed for ingestion, including writes. | Check the processor's configured identity and actual S3 IAM/bucket policy or COS/Ozone access controls, and Ranger storage policies **only if** your deployment enforces them. Confirm generated files reach the intended prefix. |
 | Lakehouse → Glue and storage | The Lakehouse connector's service identity needs Glue catalog/database/table/partition metadata reads and storage bucket/prefix listing and object reads. | Review connector identity and AWS IAM/Glue resource policies plus S3 bucket policy, or equivalent COS permissions; check Ranger catalog/table rules where enforced. Execute representative reads as the app identity. |
@@ -196,9 +196,68 @@ In the browser, confirm fresh live success shows green **Connected · Live Trino
 
 Live workflow, analytics and detail queries have been exercised against an AWC instance using access-key authentication. That does not verify your environment's deployment, policies or future schema changes. Do not use fixed demo counts as acceptance criteria.
 
+## Optional actions
+
+The **AWC services** tab has four write actions. **All are off by default**, and the app stays fully read-only until you enable one. Request shapes follow the public Trino, CDE Jobs, Airflow and NiFi APIs and are tested with mocks only: **none has been run against a live AWC deployment.** Rehearse each on a non-production target before a demo.
+
+| Action | Effect when confirmed | Request |
+| --- | --- | --- |
+| Add a service note or status | Appends a row to your app-owned notes table | Trino `INSERT` |
+| Run a CDE Spark job | Starts one run of an allowlisted job | `POST <jobs API>/jobs/{name}/run` |
+| Trigger an Airflow workflow | Creates one run of an allowlisted DAG | `POST <Airflow API>/dags/{id}/dagRuns` |
+| Start or stop a DataFlow flow | Changes every permitted component in an allowlisted process group | `PUT <NiFi API>/flow/process-groups/{id}` |
+
+### Enable an action
+
+1. Put a random `AXON_ACTIONS_OPERATOR_KEY` (16 or more characters, for example from `python3 -c "import secrets; print(secrets.token_urlsafe(24))"`) in `.env`.
+2. Add the settings for only the actions you need, from the commented block in `.env.example`:
+
+   | Action | Enable | Targets and connection |
+   | --- | --- | --- |
+   | Notes | `AXON_ACTION_NOTES_ENABLED=true` | `AXON_NOTES_TABLE`, existing Trino connection |
+   | CDE | `AXON_ACTION_CDE_ENABLED=true` | `AXON_ACTION_CDE_JOBS`, `AWC_RESOURCES_ENGINEERING_URL`, `AWC_ACTIONS_ENGINEERING_TOKEN` |
+   | Airflow | `AXON_ACTION_AIRFLOW_ENABLED=true` | `AXON_ACTION_AIRFLOW_DAGS`, `AWC_RESOURCES_ORCHESTRATOR_URL`, `AWC_ACTIONS_ORCHESTRATOR_TOKEN` |
+   | DataFlow | `AXON_ACTION_DATAFLOW_ENABLED=true` | `AXON_ACTION_DATAFLOW_GROUPS` (process group IDs, not names), `AWC_RESOURCES_DATAFLOW_URL`, `AWC_ACTIONS_DATAFLOW_TOKEN` |
+
+   Write tokens are separate from the read-only listing tokens. Ask your administrator for tokens limited to the allowlisted targets. Whether your deployment accepts bearer tokens on these APIs must be confirmed.
+3. Restart the server with `AXON_DATA_SOURCE=trino`. Each card shows **Enabled**, or **What's needed** with the missing settings. **Enabled** means configured, not that permission was verified.
+4. In the tab, enter your name and the operator key, choose a target, select **Review**, read the target and effect, then **Confirm and run on live AWC** within two minutes.
+
+### Notes table
+
+An administrator creates it once, in an Iceberg catalog that permits inserts. The blueprint's `glue` tables are external Parquet and are not used. Replace `<catalog>`; the app does not create anything.
+
+```sql
+CREATE SCHEMA IF NOT EXISTS <catalog>.banking_app;
+CREATE TABLE <catalog>.banking_app.service_notes (
+  note_id     VARCHAR,
+  feedback_id INTEGER,
+  status      VARCHAR,
+  note        VARCHAR,
+  operator    VARCHAR,
+  trino_user  VARCHAR,
+  created_at  TIMESTAMP(6) WITH TIME ZONE
+) WITH (format = 'PARQUET', format_version = 2);
+```
+
+In Ranger, grant the app's Trino identity **select** and **insert** on this table only, and keep **select** only on the source tables. The identity also needs whatever storage write access your catalog requires for this table's location. Permission names depend on the installed Ranger service. Set `AXON_NOTES_TABLE=<catalog>.banking_app.service_notes`; source-data schemas are refused.
+
+Statuses (`Open`, `In progress`, `Resolved`) belong to the notes table. They do not change `feedback_status`, charts or filters. The last ten notes appear when you review the same request again.
+
+### Safeguards and limits
+
+- Targets must be on the server's allowlist (notes: an existing live feedback ID). Each confirmation works once, for exactly what was reviewed.
+- Requests are accepted only from this app's page on `127.0.0.1`/`localhost`, with the operator key. Five wrong keys lock actions for five minutes. The browser does not store the key.
+- The key is **not** a user login. The audit log records the name you type, unverified, and AWC/Ranger permissions apply to the server's token or Trino identity. Do not put this app behind a proxy or share it over a network; that needs real sign-in, per-user authorization and TLS.
+- `axon-actions-audit.jsonl` (or `AXON_AUDIT_LOG`) gets an `attempt` line before anything is sent and an outcome line afterwards. If it cannot be written, nothing is sent. It contains note text, so protect it. It is a local file, not a tamper-proof audit; also check the services' own audit logs.
+- **Accepted** means the service took the request, not that the job, DAG or flow succeeded. **Rejected** means the service refused it. **Outcome unknown** (timeouts, server errors, unexpected responses) means it may have happened: check the target before retrying.
+- The app cannot cancel a run. To reverse a DataFlow change, run the opposite action after checking the flow; starting a group also starts components someone had stopped on purpose.
+
+To turn an action off, remove its `_ENABLED` setting and restart.
+
 ## HTTP API reference
 
-The server listens only on localhost and has no application-user authentication. These are local read endpoints, not a public API.
+The server listens only on localhost and has no application-user authentication. This is a local API, not a public one.
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -207,6 +266,8 @@ The server listens only on localhost and has no application-user authentication.
 | `GET /api/details` | Related-record sections for a selected workflow identifier |
 | `GET /api/awc-status?source=trino` | Explicit, bounded service checks described above; use `source=sample` to avoid live checks |
 | `GET /api/workbench` | Older aggregate endpoint; current UI uses the workflow API |
+| `GET /api/actions` | Which [optional actions](#optional-actions) are configured and what is missing; no secrets |
+| `POST /api/actions/preview`, `/execute` | Review, then run once; needs the operator key, same origin and `X-Axon-Action: 1` |
 
 For `/api/workflow`, pass `workflow=service|customers|transactions|campaigns|operations`. Optional parameters:
 
@@ -275,9 +336,9 @@ Every visualization needs readable values, descriptive labels, honest empty/erro
 From the app directory:
 
 ```bash
-python3 -m unittest -v test_app.py
+python3 -m unittest -v test_app.py test_actions.py
 node --test test_app.js
-node --check app.js
+node --check app.js && node --check actions.js
 git diff --check
 ```
 

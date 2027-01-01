@@ -5,3 +5,4 @@ __pycache__/
 /axon-banking-workbench/.env.*
 !/axon-banking-workbench/.env.example
 /axon-banking-workbench/.venv/
+axon-actions-audit.jsonl

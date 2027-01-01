@@ -2,7 +2,9 @@
 
 **Created by Partner SE Team - Kuldeep Sahu and CoE Team.**
 
-A read-only, local web app for exploring Project Axon banking data alongside Cloudera Data Visualization (CDV). It provides branch service, customer, transaction, campaign and branch operations workflows, with charts, search, filters, sortable and selectable tables, pagination and related-record details. It does not write to the source tables or change CDV filters.
+A local web app, read-only by default, for exploring Project Axon banking data alongside Cloudera Data Visualization (CDV). It provides branch service, customer, transaction, campaign and branch operations workflows, with charts, search, filters, sortable and selectable tables, pagination and related-record details. It does not write to the source tables or change CDV filters.
+
+Four [optional actions](docs/SETUP_AND_EXTENDING.md#optional-actions) — service notes, CDE job runs, Airflow triggers and DataFlow start/stop — are **off until configured**, require review and confirmation, and have not been run against a live AWC deployment.
 
 The **AWC services** navigation item shows the banking architecture, setup steps, documentation, configured endpoint links and service checks. A successful authenticated Trino read is labeled **Verified** (customer table, `glue` catalog listing or data-file storage scheme); configured NiFi, Kafka REST, CDE and Airflow APIs can list their flows, topics, jobs and DAGs; repository examples are shown separately and labeled as not live; optional endpoint responses mean only **Reachable**, not that a workload or integration succeeded. Sample mode never checks live services. See the [service checks and permissions guide](docs/SETUP_AND_EXTENDING.md#awc-service-status-and-authorization).
 
@@ -122,6 +124,6 @@ The green **Connected · Live Trino** indicator appears only after a fresh succe
 - **Empty or unexpected results:** verify pipeline ingestion and dates, clear filters and check that the CDV and app use the same catalog and source data. Campaign joins can produce repeated rows.
 - **Address already in use:** set `PORT` to a free local port and restart.
 
-The server binds to localhost and has no authentication or authorization of its own. Customer account numbers and transaction details are visible to anyone who can access the app. It is a demo, not a production deployment: do not expose it or use it for sensitive data without appropriate authentication, authorization, privacy and deployment controls. Avoid logging or sharing records and credentials.
+The server binds to localhost and has no authentication or authorization of its own (the operator key for [optional actions](docs/SETUP_AND_EXTENDING.md#optional-actions) is not a user login). Customer account numbers and transaction details are visible to anyone who can access the app. It is a demo, not a production deployment: do not expose it or use it for sensitive data without appropriate authentication, authorization, privacy and deployment controls. Avoid logging or sharing records and credentials.
 
-Run focused tests from this directory with `python3 -m unittest -v test_app.py` and `node --test test_app.js`. Check JavaScript syntax with `node --check app.js`.
+Run focused tests from this directory with `python3 -m unittest -v test_app.py test_actions.py` and `node --test test_app.js`. Check JavaScript syntax with `node --check app.js && node --check actions.js`.

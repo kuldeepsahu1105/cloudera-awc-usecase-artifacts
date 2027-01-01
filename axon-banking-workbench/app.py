@@ -1,4 +1,4 @@
-"""Banking Analytics: a local, read-only app for Project Axon's AWC banking data."""
+"""Banking Analytics: a local app for Project Axon's AWC banking data, read-only unless actions are enabled."""
 
 import json
 import logging
@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 from dotenv import load_dotenv
 
 import workflows
+import awc_actions
 import awc_status
 
 ROOT = Path(__file__).resolve().parent
@@ -96,8 +97,48 @@ def load_data():
 
 
 class Handler(BaseHTTPRequestHandler):
+    def local_host(self):
+        """Reject other machines and DNS-rebinding host names."""
+        port = self.server.server_address[1]
+        return (self.client_address[0] == "127.0.0.1"
+                and self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}"))
+
+    def do_POST(self):
+        path = urlsplit(self.path).path
+        handlers = {"/api/actions/preview": awc_actions.preview, "/api/actions/execute": awc_actions.execute}
+        if path not in handlers:
+            self.send_error(404)
+            return
+        try:
+            # A custom header and exact Origin keep other web pages from driving actions.
+            if not (self.local_host() and self.headers.get("Origin") == f"http://{self.headers.get('Host')}"
+                    and self.headers.get("X-Axon-Action") == "1"
+                    and self.headers.get_content_type() == "application/json"):
+                raise awc_actions.ActionError(403, "Actions are accepted only from this app in a local browser.")
+            awc_actions.check_key(self.headers.get("X-Axon-Operator-Key", ""))
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 4096:
+                raise awc_actions.ActionError(413, "Request body missing or too large.")
+            params = json.loads(self.rfile.read(length))
+            if not isinstance(params, dict) or not all(isinstance(value, str) for value in params.values()):
+                raise ValueError("Expected an object of text fields")
+            self.send_json(200, handlers[path](params))
+        except awc_actions.ActionError as exc:
+            self.send_json(exc.status, {"error": str(exc)})
+        except ValueError:
+            self.send_json(400, {"error": "Invalid request."})
+        except Exception:
+            LOG.exception("Action request failed")
+            self.send_json(500, {"error": "The request failed. Check server logs and the target before retrying."})
+
     def do_GET(self):
         request = urlsplit(self.path)
+        if request.path == "/api/actions":
+            if not self.local_host():
+                self.send_json(403, {"error": "Actions are available only in a local browser."})
+                return
+            self.send_json(200, awc_actions.describe())
+            return
         if request.path == "/api/awc-status":
             try:
                 parsed = parse_qs(request.query, keep_blank_values=True, max_num_fields=1)
@@ -144,7 +185,8 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        assets = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
+        assets = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+                  "/actions.js": ("actions.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
         if request.path not in assets:
             self.send_error(404)
             return
