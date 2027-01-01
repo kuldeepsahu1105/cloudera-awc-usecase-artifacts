@@ -147,6 +147,9 @@ def _check_url(service):
         opener = build_opener(HTTPSHandler(context=context), auth.NoRedirect())
         token = os.environ.get(service[4].removesuffix("_URL") + "_TOKEN")
         headers = {"Accept": "*/*"}
+        # Same opt-in as the resource listings: "awc" sends the app's own AWC token to this address.
+        if token == "awc":
+            token = auth.access_token()
         if token:
             headers["Authorization"] = f"Bearer {token}"
         with opener.open(Request(url, headers=headers), timeout=5) as response:
@@ -159,7 +162,7 @@ def _check_url(service):
             return _result(service, "Blocked", f"Check URL returned HTTP {exc.code}; authentication or another endpoint may be required.", checked_at)
         finally:
             exc.close()
-    except (URLError, TimeoutError, OSError, ValueError):
+    except (URLError, TimeoutError, OSError, ValueError, RuntimeError):
         LOG.warning("AWC status check failed for %s", service[0], exc_info=True)
         return _result(service, "Blocked", "Endpoint, network or TLS check failed; see server logs.", checked_at)
 

@@ -45,10 +45,15 @@ def _get_json(url, token, body=None, basic=None, query=""):
         data = json.dumps(body).encode()
         headers["Content-Type"] = "application/json"
     with opener.open(Request(f"{url}?{query}" if query else url, data=data, headers=headers), timeout=10) as response:
+        status, kind = response.status, response.headers.get_content_type()
         body = response.read(BODY_LIMIT + 1)
     if len(body) > BODY_LIMIT:
         raise ValueError("Resource response too large")
-    return json.loads(body)
+    try:
+        return json.loads(body)
+    except ValueError:
+        # Log what came back, never the body: it can be a login page or contain data.
+        raise ValueError(f"Resource API returned HTTP {status} {kind}, {len(body)} bytes, not JSON") from None
 
 
 def _nifi(base, token):

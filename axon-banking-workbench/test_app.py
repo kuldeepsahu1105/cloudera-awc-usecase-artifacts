@@ -266,6 +266,20 @@ class AWCStatusTests(unittest.TestCase):
         self.assertIn("with bearer token", result["detail"])
         self.assertEqual(opener.open.call_args.args[0].get_header("Authorization"), "Bearer private-token")
         self.assertNotIn("private-token", str(result))
+        with patch.dict(os.environ, {service[4]: "https://example.test/health", "AWC_STATUS_DATAFLOW_TOKEN": "awc"}, clear=True), \
+                patch.object(auth, "access_token", return_value="app-token"), patch.object(awc_status, "build_opener", return_value=opener):
+            awc_status._check_url(service)
+        self.assertEqual(opener.open.call_args.args[0].get_header("Authorization"), "Bearer app-token")
+
+        page = MagicMock(status=200)
+        page.headers.get_content_type.return_value = "text/html"
+        page.read.return_value = b"<html>private-page</html>"
+        opener.open.return_value.__enter__.return_value = page
+        with patch.object(awc_resources, "build_opener", return_value=opener), \
+                self.assertRaisesRegex(ValueError, "HTTP 200 text/html, 25 bytes, not JSON") as caught:
+            awc_resources._get_json("https://example.test/jobs", "token")
+        self.assertIsNone(caught.exception.__cause__)
+        self.assertTrue(caught.exception.__suppress_context__)
         opener.open.side_effect = HTTPError("https://example.test/health", 403, "Forbidden", {}, None)
         with patch.dict(os.environ, {service[4]: "https://example.test/health"}, clear=True), patch.object(awc_status, "build_opener", return_value=opener):
             result = awc_status._check_url(service)
