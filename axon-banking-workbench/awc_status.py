@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPSHandler, Request, build_opener
 
 import auth
+import awc_resources
 import workflows
 
 LOG = logging.getLogger("axon-workbench")
@@ -18,6 +19,7 @@ LOG = logging.getLogger("axon-workbench")
 # an engine identity, deployment, workload or integration.
 SERVICES = (
     ("dataflow", "DataFlow (NiFi)", "Moves generated data into object storage.", "CDF/", "AWC_STATUS_DATAFLOW_URL"),
+    ("messaging", "Streams Messaging (Kafka)", "The DataFlow export also publishes transaction and call-center records to Kafka topics; this app's queries do not read them.", "CDF/", "AWC_STATUS_MESSAGING_URL"),
     ("storage", "Object storage (S3 or COS/Ozone)", "Stores the generated banking data.", "CDF/, CLE/", "AWC_STATUS_STORAGE_URL"),
     ("glue", "AWS Glue Data Catalog", "External metastore describing databases and tables.", "CLE/", "AWC_STATUS_GLUE_URL"),
     ("lakehouse", "Lakehouse Engine (Trino)", "Queries banking tables for this app and dashboards.", "CLE/", None),
@@ -36,6 +38,7 @@ SERVICES = (
 
 SERVICE_ACTIONS = {
     "dataflow": "Confirm the approved flow is running and generated records reach the intended storage prefix.",
+    "messaging": "If the flow's Kafka branches are in use, confirm the topics exist, receive records and have the intended access policy.",
     "storage": "Check the target bucket or COS prefix, its access policy and whether expected files are arriving.",
     "glue": "Check the intended catalog, database, tables and partitions, and the Lakehouse identity's metadata access.",
     "lakehouse": "Run the five workflows and related-record queries as the configured user; one customer-table read does not check every table.",
@@ -66,6 +69,11 @@ def _action(service, status, sample):
     if service_id == "lakehouse" and status in ("Not configured", "Blocked"):
         return ("Check TRINO_HOST, TRINO_USER and the selected authentication mode and credentials; "
                 "confirm network, TLS and customer-table read permission, then restart if configuration changed and refresh. " + verify)
+    if service_id in awc_resources.APIS and status in ("Not configured", "Blocked"):
+        resource_setting = awc_resources.APIS[service_id][0]
+        return (f"To list live resources, set {resource_setting} to the approved HTTPS API base and "
+                f"{resource_setting.removesuffix('_URL')}_TOKEN to a read-only token, restart, then refresh. "
+                f"For a reachability check only, use {setting} and optional {setting.removesuffix('_URL')}_TOKEN. {verify}")
     if setting and status in ("Not configured", "Blocked"):
         token_setting = setting.removesuffix("_URL") + "_TOKEN"
         return (f"If a check is needed, configure or review {setting} as an approved HTTPS GET endpoint "
@@ -73,10 +81,10 @@ def _action(service, status, sample):
     return verify
 
 
-def _result(service, status, detail, checked_at=None, *, sample=False):
+def _result(service, status, detail, checked_at=None, *, sample=False, resources=()):
     service_id, name, role, asset, _ = service
     return {"id": service_id, "name": name, "role": role, "asset": asset,
-            "status": status, "detail": detail, "checked_at": checked_at,
+            "status": status, "detail": detail, "checked_at": checked_at, "resources": list(resources),
             "endpoint_url": _service_origin(service), "action": _action(service, status, sample)}
 
 
@@ -146,13 +154,17 @@ def _check_url(service):
         return _result(service, "Blocked", "Endpoint, network or TLS check failed; see server logs.", checked_at)
 
 
+def _trino_configured():
+    mode = os.environ.get("AXON_AUTH_MODE", "access_key").lower()
+    required = {"jwt": ("TRINO_TOKEN",), "access_key": ("AWC_CONSOLE_URL", "AWC_CLIENT_ID", "AWC_CLIENT_SECRET")}.get(mode)
+    return required is not None and all(os.environ.get(name) for name in ("TRINO_HOST", "TRINO_USER", *required))
+
+
 def _check_lakehouse(service):
     mode = os.environ.get("AXON_AUTH_MODE", "access_key").lower()
-    required = ("TRINO_HOST", "TRINO_USER", "TRINO_TOKEN") if mode == "jwt" else (
-        "TRINO_HOST", "TRINO_USER", "AWC_CONSOLE_URL", "AWC_CLIENT_ID", "AWC_CLIENT_SECRET")
     if mode not in ("jwt", "access_key"):
         return _result(service, "Blocked", "AXON_AUTH_MODE must be access_key or jwt.")
-    if any(not os.environ.get(name) for name in required):
+    if not _trino_configured():
         return _result(service, "Not configured", "Trino host, user or selected authentication configuration is missing.")
     checked_at = _timestamp()
     try:
@@ -172,14 +184,38 @@ def _check_lakehouse(service):
     return _result(service, "Verified", "Authenticated read of the customer table succeeded; other tables and workloads were not checked.", checked_at)
 
 
+TRINO_CHECKS = {"glue": awc_resources.catalog_listing, "storage": awc_resources.storage_evidence}
+
+
+def _check_resources(service):
+    """Prefer evidence that names real resources; None falls back to the generic URL check."""
+    found = awc_resources.api_listing(service[0])
+    if found is None and service[0] in TRINO_CHECKS and _trino_configured():
+        found = TRINO_CHECKS[service[0]]()
+    if found is None:
+        return None
+    status, detail, items = found
+    return _result(service, status, detail, _timestamp(), resources=items)
+
+
+def _with_assets(source, results):
+    assets = awc_resources.repository_assets()
+    for result in results:
+        result["assets"] = assets.get(result["id"], [])
+    return {"source": source, "console_url": _origin(os.environ.get("AWC_CONSOLE_URL", "")), "services": results}
+
+
 def statuses(source):
     if source == "sample":
-        return {"source": source, "console_url": _origin(os.environ.get("AWC_CONSOLE_URL", "")), "services": [
+        return _with_assets(source, [
             _result(service, "Not checked by app", "Sample mode does not check live services.", sample=True) for service in SERVICES
-        ]}
+        ])
     if source != "trino":
         raise ValueError("Data source must be trino or sample")
     def check(service):
+        found = _check_resources(service)
+        if found:
+            return found
         if service[0] == "lakehouse":
             return _check_lakehouse(service)
         if service[4] is None:
@@ -189,4 +225,4 @@ def statuses(source):
     with ThreadPoolExecutor(max_workers=len(SERVICES)) as pool:
         futures = [pool.submit(check, service) for service in SERVICES]
         results = [future.result() for future in futures]
-    return {"source": source, "console_url": _origin(os.environ.get("AWC_CONSOLE_URL", "")), "services": results}
+    return _with_assets(source, results)

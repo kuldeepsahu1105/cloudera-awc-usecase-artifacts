@@ -129,14 +129,32 @@ The page links to the configured AWC console origin and configured HTTPS service
 
 Select **Live Trino** and open the tab or select **Refresh connections**:
 
-- **Verified** means an authenticated read of `glue.core_banking_db.customer` succeeded, including if the table has no rows. It does not verify other tables, ingestion, CDV, AI or the whole pipeline.
+- **Verified** means an authenticated Trino read succeeded, and the card says which one: the **Lakehouse** card reads `glue.core_banking_db.customer` (succeeds even if empty); the **Glue** card lists the tables visible to the app user in Trino's `glue` catalog; the **Object storage** card confirms a customer-table data file came through an object-store scheme (`s3://`, `ofs://`, …), without showing its path. None of these verifies other tables, ingestion, CDV, AI or the whole pipeline.
+- **Resources listed** means a configured API (below) returned flows, topics, jobs or DAGs. Run outcomes and service health are not checked.
 - **Reachable** means a configured HTTPS check URL returned HTTP 2xx to a GET. This is only an HTTP response: it does not prove service identity, deployment, workload or integration. The app says whether that request used its optional bearer token; it does not send the AWC access-key secret, Trino token or cookies to these URLs.
 - **Not configured** means a check URL or necessary Trino connection configuration is missing, not that the service itself is absent. **Blocked** includes a failed check and its limited reason. Configure appropriate endpoints and review server logs; redirects, including sign-in redirects, are not treated as success.
 - **Not checked by app** is used in **Sample demo** mode, where live checks are not made, and for the generator, local app, token exchange and IAM in either mode, where no separate check is implemented. Each attempted check has a timestamp. Check again after deployment changes.
 
 The tab explains these statuses and gives a **What you can do** step on each component card. These are suggested checks, not a diagnosis or proof that a service is broken. Optional components need attention only when used; an HTTP 2xx is never treated as proof that a workload works. In Sample mode, switching to Live Trino enables only the checks actually implemented; the generator, local app, token exchange and IAM still require independent verification. Never share credentials in screenshots, logs or chat.
 
-Optional endpoint settings are in `.env.example`: `AWC_STATUS_DATAFLOW_URL`, `AWC_STATUS_STORAGE_URL`, `AWC_STATUS_GLUE_URL`, `AWC_STATUS_EXPLORER_URL`, `AWC_STATUS_ENGINEERING_URL`, `AWC_STATUS_ORCHESTRATOR_URL`, `AWC_STATUS_VISUALIZATION_URL`, `AWC_STATUS_REGISTRY_URL`, `AWC_STATUS_INFERENCE_URL` and `AWC_STATUS_RANGER_URL`. The last setting checks only the configured Ranger endpoint, not the entire Unified Data Fabric blueprint. Set only trusted endpoints the administrator approves for **read-only GET** checks. Each must be an HTTPS URL without user info, query or fragment; never put credentials in the URL. For a service that supports bearer authentication, its corresponding optional `_TOKEN` variable (for example `AWC_STATUS_DATAFLOW_TOKEN`) sends that token only to its own configured URL. Protect and renew these tokens yourself; the app does not infer a token for an endpoint or refresh these tokens. AWC's CA bundle applies to these checks, and they do not follow redirects. An endpoint that requires another authentication method may show **Blocked** even when the service works. Do not expose a protected endpoint simply to make this indicator green. Restart the backend after changes.
+Optional endpoint settings are in `.env.example`: `AWC_STATUS_DATAFLOW_URL`, `AWC_STATUS_MESSAGING_URL`, `AWC_STATUS_STORAGE_URL`, `AWC_STATUS_GLUE_URL`, `AWC_STATUS_EXPLORER_URL`, `AWC_STATUS_ENGINEERING_URL`, `AWC_STATUS_ORCHESTRATOR_URL`, `AWC_STATUS_VISUALIZATION_URL`, `AWC_STATUS_REGISTRY_URL`, `AWC_STATUS_INFERENCE_URL` and `AWC_STATUS_RANGER_URL`. The last setting checks only the configured Ranger endpoint, not the entire Unified Data Fabric blueprint. Set only trusted endpoints the administrator approves for **read-only GET** checks. Each must be an HTTPS URL without user info, query or fragment; never put credentials in the URL. For a service that supports bearer authentication, its corresponding optional `_TOKEN` variable (for example `AWC_STATUS_DATAFLOW_TOKEN`) sends that token only to its own configured URL. Protect and renew these tokens yourself; the app does not infer a token for an endpoint or refresh these tokens. AWC's CA bundle applies to these checks, and they do not follow redirects. An endpoint that requires another authentication method may show **Blocked** even when the service works. Do not expose a protected endpoint simply to make this indicator green. Restart the backend after changes.
+
+### Listing flows, topics, jobs and DAGs
+
+Service cards show two separately labelled lists. **Live resources** come from your environment. **Repository examples, not live** are parsed from this checkout (`CDF/`, `CDE/`, `CWO/`, `CLE/`, `CDV/`, `CAI/`) and do not show that anything is deployed.
+
+The Glue and storage lists need no extra settings beyond the Trino connection. The other four are opt-in. They only send GET requests and do not depend on the app having any write feature:
+
+| Setting (API base URL) | Token | Request made | Shows |
+| --- | --- | --- | --- |
+| `AWC_RESOURCES_DATAFLOW_URL` (ends `/nifi-api`) | `AWC_RESOURCES_DATAFLOW_TOKEN` | `/flow/process-groups/root` (and its only child group, if there is one) | Process groups and processor counts |
+| `AWC_RESOURCES_MESSAGING_URL` (Kafka REST Proxy v2-compatible base) | `AWC_RESOURCES_MESSAGING_TOKEN` | `/topics` | Topic names, without internal `_` topics |
+| `AWC_RESOURCES_ENGINEERING_URL` (CDE jobs API, ends `/dex/api/v1`) | `AWC_RESOURCES_ENGINEERING_TOKEN` | `/jobs` | Job names and types |
+| `AWC_RESOURCES_ORCHESTRATOR_URL` (Airflow API, ends `/api/v1` or `/api/v2`) | `AWC_RESOURCES_ORCHESTRATOR_TOKEN` | `/dags` | DAG IDs and paused state |
+
+The Banking flow export publishes to `cbs-transactions-data` and `call-center-logs`. Whether your deployment offers a Kafka REST endpoint is not confirmed; without one the card shows only the repository topics. The Banking blueprint contains no Flink job.
+
+These follow the public NiFi, Kafka REST Proxy v2, CDE Jobs and Airflow REST APIs and are tested against mocked responses only; **they have not been run against a live AWC deployment**. Ask your administrator for each API base URL and a read-only token. The AWC access key and Trino token are never sent to these URLs. Whether your deployment accepts bearer tokens on these APIs must be confirmed; if it does not, or the response has a different shape, the card shows **Blocked**. Only the first page (up to 100 items) is listed.
 
 ### Ranger and cloud-permission cross-check
 

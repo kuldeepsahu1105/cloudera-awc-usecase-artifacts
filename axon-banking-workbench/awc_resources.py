@@ -1,0 +1,233 @@
+"""Read-only details of the resources behind each AWC integration.
+
+Live listings come from Trino or from an administrator-approved GET API.
+Repository assets are parsed from this checkout and say nothing about deployment.
+"""
+
+import json
+import logging
+import os
+import re
+import ssl
+from pathlib import Path
+from urllib.parse import quote, urlsplit
+from urllib.request import HTTPSHandler, Request, build_opener
+
+import auth
+import workflows
+
+LOG = logging.getLogger("axon-workbench")
+REPOSITORY = Path(__file__).resolve().parent.parent
+ITEM_LIMIT = 100
+BODY_LIMIT = 2_000_000
+STORAGE_SCHEMES = ("s3", "s3a", "s3n", "ofs", "o3fs", "cos", "cosn")
+
+
+def _item(name, detail=""):
+    return {"name": str(name)[:160], "detail": str(detail)[:300]}
+
+
+def _get_json(url, token):
+    parsed = urlsplit(url)
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+            or parsed.query or parsed.fragment):
+        raise ValueError("Resource URL must be HTTPS without credentials, query or fragment")
+    context = ssl.create_default_context(cafile=os.environ.get("AWC_CA_BUNDLE") or None)
+    opener = build_opener(HTTPSHandler(context=context), auth.NoRedirect())
+    headers = {"Accept": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    with opener.open(Request(url, headers=headers), timeout=10) as response:
+        body = response.read(BODY_LIMIT + 1)
+    if len(body) > BODY_LIMIT:
+        raise ValueError("Resource response too large")
+    return json.loads(body)
+
+
+def _nifi(base, token):
+    def groups(group_id):
+        payload = _get_json(f"{base}/flow/process-groups/{quote(group_id, safe='')}", token)
+        return payload["processGroupFlow"]["flow"]["processGroups"]
+
+    found = groups("root")
+    # A blueprint import wraps every flow in one group; open it to show the flows.
+    if len(found) == 1:
+        found = groups(found[0]["component"]["id"]) or found
+    items = [_item(group["component"]["name"],
+                   " · ".join(f"{int(group.get(f'{state}Count', 0))} {state}" for state in ("running", "stopped", "invalid"))
+                   + " processors") for group in found]
+    return items, len(items)
+
+
+def _cde(base, token):
+    payload = _get_json(f"{base}/jobs", token)
+    items = [_item(job["name"], f"{job.get('type', 'unknown')} job") for job in payload["jobs"]]
+    return items, max(int((payload.get("meta") or {}).get("count") or 0), len(items))
+
+
+def _airflow(base, token):
+    payload = _get_json(f"{base}/dags", token)
+    items = [_item(dag["dag_id"], "Paused" if dag["is_paused"] else "Not paused") for dag in payload["dags"]]
+    return items, max(int(payload.get("total_entries") or 0), len(items))
+
+
+def _kafka(base, token):
+    names = _get_json(f"{base}/topics", token)
+    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+        raise ValueError("Expected a list of topic names")
+    # Names starting with "_" are Kafka's internal topics.
+    items = [_item(name) for name in sorted(names) if not name.startswith("_")]
+    return items, len(items)
+
+
+APIS = {
+    "dataflow": ("AWC_RESOURCES_DATAFLOW_URL", "NiFi process group(s)", _nifi),
+    "messaging": ("AWC_RESOURCES_MESSAGING_URL", "Kafka topic(s)", _kafka),
+    "engineering": ("AWC_RESOURCES_ENGINEERING_URL", "CDE job definition(s)", _cde),
+    "orchestrator": ("AWC_RESOURCES_ORCHESTRATOR_URL", "Airflow DAG(s)", _airflow),
+}
+
+
+def api_listing(service_id):
+    """Return (status, detail, items), or None when no resource API is configured."""
+    if service_id not in APIS:
+        return None
+    setting, label, reader = APIS[service_id]
+    base = os.environ.get(setting, "").strip().rstrip("/")
+    if not base:
+        return None
+    try:
+        items, total = reader(base, os.environ.get(setting.removesuffix("_URL") + "_TOKEN"))
+    except Exception:
+        LOG.warning("AWC resource listing failed for %s", service_id, exc_info=True)
+        return ("Blocked", f"{setting} did not return the expected listing; check the API base URL, token, "
+                "permissions, network and TLS in the server logs.", [])
+    shown = items[:ITEM_LIMIT]
+    count = f"showing {len(shown)} of {total}" if total > len(shown) else str(total)
+    return ("Resources listed", f"Live API returned {label}: {count}. Run outcomes and service health were not checked.", shown)
+
+
+def _rows(sql):
+    connection = workflows.connection()
+    try:
+        cursor = connection.cursor()
+        try:
+            cursor.execute(sql)
+            return cursor.fetchall()
+        finally:
+            cursor.close()
+    finally:
+        connection.close()
+
+
+def catalog_listing():
+    try:
+        rows = _rows("SELECT table_schema, table_name FROM glue.information_schema.tables "
+                     f"WHERE table_schema <> 'information_schema' ORDER BY 1, 2 LIMIT {ITEM_LIMIT + 1}")
+    except Exception:
+        LOG.warning("Catalog listing failed", exc_info=True)
+        return "Blocked", "Trino could not list the glue catalog; check connection, permissions and server logs.", []
+    if not rows:
+        return "Blocked", "The glue catalog listing returned no tables visible to this user.", []
+    schemas = {}
+    for schema, table in rows[:ITEM_LIMIT]:
+        schemas.setdefault(schema, []).append(table)
+    count = f"the first {ITEM_LIMIT}" if len(rows) > ITEM_LIMIT else str(len(rows))
+    return ("Verified", f"Trino listed {count} table(s) visible to this user in its glue catalog. Table contents were not checked.",
+            [_item(schema, ", ".join(tables)) for schema, tables in schemas.items()])
+
+
+def storage_evidence():
+    """Return None when the customer table has no data file to identify."""
+    try:
+        rows = _rows('SELECT "$path" FROM glue.core_banking_db.customer LIMIT 1')
+    except Exception:
+        LOG.warning("Storage evidence query failed", exc_info=True)
+        return "Blocked", "Trino could not identify a customer data file; check permissions, table type and server logs.", []
+    scheme = urlsplit(str(rows[0][0])).scheme if rows else ""
+    if scheme not in STORAGE_SCHEMES:
+        return None
+    return ("Verified", f"Trino read a customer-table data file through {scheme}://. Other folders, writes and ingestion were not checked.",
+            [_item("glue.core_banking_db.customer", f"Backed by {scheme}:// object storage")])
+
+
+def _read(relative):
+    try:
+        return (REPOSITORY / relative).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def _asset(name, detail, source):
+    return {**_item(name, detail), "source": source}
+
+
+def _flows():
+    source = "CDF/Project-axon-banking.json"
+    try:
+        groups = json.loads(_read(source))["flowContents"]["processGroups"]
+        return [_asset(group["name"], ", ".join(child["name"] for child in group.get("processGroups", [])), source)
+                for group in groups]
+    except (ValueError, KeyError, TypeError):
+        return []
+
+
+def _topics():
+    source = "CDF/Project-axon-banking.json"
+
+    def walk(group):
+        for processor in group.get("processors", []):
+            topic = processor.get("properties", {}).get("topic")
+            if "PublishKafka" in processor.get("type", "") and topic:
+                yield _asset(topic, f"Published by the {group.get('name', 'unnamed')} flow", source)
+        for child in group.get("processGroups", []):
+            yield from walk(child)
+
+    try:
+        return list(walk(json.loads(_read(source))["flowContents"]))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return []
+
+
+def _jobs():
+    found = []
+    for path in sorted((REPOSITORY / "CDE").glob("*.py")):
+        source = f"CDE/{path.name}"
+        app = re.search(r'appName\("([^"]+)"\)', _read(source))
+        found.append(_asset(path.stem, f"Spark application {app.group(1)}" if app else "Python script", source))
+    return found
+
+
+def _dags():
+    source = "CWO/Dag_job_glue.py"
+    code = _read(source)
+    dag = re.search(r'^DAG_ID\s*=\s*"([^"]+)"', code, re.M)
+    if not dag:
+        return []
+    tasks = ", ".join(re.findall(r'task_id="([^"]+)"', code))
+    schedule = re.search(r'schedule="([^"]+)"', code)
+    return [_asset(dag.group(1), f"Schedule {schedule.group(1) if schedule else 'not set'} · tasks: {tasks}", source)]
+
+
+def _tables():
+    source = "CLE/glue_catalog_database_setup.sql"
+    schemas = {}
+    for schema, table in re.findall(r"^CREATE TABLE (?:IF NOT EXISTS )?glue\.(\w+)\.\"?(\w+)", _read(source), re.M):
+        schemas.setdefault(schema, []).append(table)
+    return [_asset(schema, ", ".join(tables), source) for schema, tables in schemas.items()]
+
+
+def _files(folder, pattern, detail):
+    return [_asset(path.name, detail, f"{folder}/{path.name}") for path in sorted((REPOSITORY / folder).glob(pattern))]
+
+
+def repository_assets():
+    return {
+        "dataflow": _flows(),
+        "messaging": _topics(),
+        "glue": _tables(),
+        "engineering": _jobs(),
+        "orchestrator": _dags(),
+        "visualization": _files("CDV", "*.json", "Dashboard export"),
+        "inference": _files("CAI", "*.txt", "Model serving arguments"),
+    }

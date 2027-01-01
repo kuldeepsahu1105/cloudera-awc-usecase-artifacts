@@ -39,6 +39,13 @@ main{padding-top:32px}.page-heading{margin-bottom:20px}.page-heading h1{font-siz
 .awc-status.blocked{background:#fff1ed;color:#8f2f24}
 .awc-role,.awc-detail,.awc-asset,.awc-time,.awc-loading{display:block;margin-top:9px;color:#526b7e;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 .awc-role{color:#344d60;font-size:13px}
+.awc-resources{margin-top:10px;border-top:1px solid #e0e8ee;color:#344d60;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.awc-resources summary{padding:10px 0 4px;cursor:pointer;font-weight:700;color:#075c45}
+.awc-resources ul{margin:4px 0 0;padding:0;list-style:none;max-height:280px;overflow-y:auto}
+.awc-resources li{padding:7px 0;border-top:1px solid #edf2f6}
+.awc-resources li strong,.awc-resources li span{display:block}
+.awc-resources li span{color:#526b7e}
+.awc-resources li .awc-resource-source{font-size:11px}
 .awc-asset{font-weight:700}
 .share-stack-layout{display:grid;gap:14px}
 .share-stack{display:flex;width:100%;height:28px;overflow:hidden;border-radius:4px;background:#edf2f6}

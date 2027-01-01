@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, patch
 
 import app
 import auth
+import awc_resources
 import awc_status
 import workflows
 
@@ -44,8 +45,56 @@ class AWCStatusTests(unittest.TestCase):
         self.assertEqual(len(unprobed), 4)
         self.assertEqual({row["status"] for row in unprobed}, {"Not checked by app"})
         self.assertTrue(all(row["endpoint_url"] is None for row in unprobed))
-        self.assertEqual(url_check.call_count, 10)
+        self.assertEqual(url_check.call_count, 11)
         trino_check.assert_called_once()
+
+    def test_resources_are_listed_from_apis_and_trino_without_inventing_items(self):
+        payloads = {
+            "https://n.test/nifi-api/flow/process-groups/root": {"processGroupFlow": {"flow": {"processGroups": [
+                {"component": {"id": "a1", "name": "wrapper"}}]}}},
+            "https://n.test/nifi-api/flow/process-groups/a1": {"processGroupFlow": {"flow": {"processGroups": [
+                {"component": {"id": "b2", "name": "core-banking-flows"}, "runningCount": 2}]}}},
+            "https://k.test/topics": ["call-center-logs", "__consumer_offsets"],
+            "https://c.test/dex/api/v1/jobs": {"jobs": [{"name": "summary", "type": "spark"}], "meta": {"count": 30}},
+            "https://a.test/api/v1/dags": {"dags": [{"dag_id": "daily", "is_paused": True}], "total_entries": 1},
+        }
+        env = {"AWC_RESOURCES_DATAFLOW_URL": "https://n.test/nifi-api/",
+               "AWC_RESOURCES_MESSAGING_URL": "https://k.test",
+               "AWC_RESOURCES_ENGINEERING_URL": "https://c.test/dex/api/v1",
+               "AWC_RESOURCES_ORCHESTRATOR_URL": "https://a.test/api/v1"}
+        with patch.dict(os.environ, env, clear=True), \
+                patch.object(awc_resources, "_get_json", side_effect=lambda url, token: payloads[url]):
+            rows = {row["id"]: row for row in awc_status.statuses("trino")["services"]}
+        self.assertEqual({rows[key]["status"] for key in ("dataflow", "engineering", "orchestrator")}, {"Resources listed"})
+        self.assertEqual(rows["dataflow"]["resources"][0]["name"], "core-banking-flows")
+        self.assertIn("1 of 30", rows["engineering"]["detail"])
+        self.assertEqual([item["name"] for item in rows["messaging"]["resources"]], ["call-center-logs"])
+        self.assertEqual(rows["orchestrator"]["resources"][0]["detail"], "Paused")
+
+        with patch.dict(os.environ, env, clear=True), self.assertLogs("axon-workbench"), \
+                patch.object(awc_resources, "_get_json", return_value={"login": "page"}):
+            status, detail, items = awc_resources.api_listing("engineering")
+        self.assertEqual((status, items), ("Blocked", []))
+        self.assertNotIn("c.test", detail)
+        with self.assertRaises(ValueError):
+            awc_resources._get_json("http://c.test/jobs", "token")
+
+        with patch.object(awc_resources, "_rows", return_value=[("core_banking_db", "customer"), ("core_banking_db", "account")]):
+            self.assertEqual(awc_resources.catalog_listing()[2][0]["detail"], "customer, account")
+        with patch.object(awc_resources, "_rows", return_value=[("s3://private-bucket/file",)]):
+            self.assertNotIn("private-bucket", str(awc_resources.storage_evidence()))
+        with patch.object(awc_resources, "_rows", return_value=[]):
+            self.assertIsNone(awc_resources.storage_evidence())
+
+    def test_repository_examples_are_parsed_and_kept_separate_from_live_resources(self):
+        with patch.dict(os.environ, {}, clear=True):
+            rows = {row["id"]: row for row in awc_status.statuses("sample")["services"]}
+        self.assertTrue(all(row["resources"] == [] for row in rows.values()))
+        self.assertIn("core-banking-flows", str(rows["dataflow"]["assets"]))
+        self.assertEqual({item["name"] for item in rows["messaging"]["assets"]},
+                         {"cbs-transactions-data", "call-center-logs"})
+        for key in ("glue", "engineering", "orchestrator", "visualization", "inference"):
+            self.assertTrue(rows[key]["assets"], key)
 
     def test_action_guidance_matches_check_scope_without_exposing_credentials(self):
         service = next(item for item in awc_status.SERVICES if item[0] == "dataflow")

@@ -597,6 +597,20 @@ function showAWC() {
   loadAWC();
 }
 
+function resourceList(title, items) {
+  const block = el("details", "awc-resources");
+  const list = el("ul");
+  for (const item of items) {
+    const entry = el("li");
+    entry.append(el("strong", "", item.name));
+    if (item.detail) entry.append(el("span", "", item.detail));
+    if (item.source) entry.append(el("span", "awc-resource-source", item.source));
+    list.append(entry);
+  }
+  block.append(el("summary", "", `${title} (${items.length})`), list);
+  return block;
+}
+
 function configuredLink(url, label) {
   if (!url) return null;
   try {
@@ -640,7 +654,7 @@ async function loadAWC({preserve = false} = {}) {
       const row = el("article", "awc-service");
       const top = el("div", "awc-service-top");
       const title = el("h3", "", service.name);
-      const badge = el("span", `awc-status ${service.status === "Verified" ? "verified" : service.status === "Blocked" ? "blocked" : ""}`, service.status);
+      const badge = el("span", `awc-status ${["Verified", "Resources listed"].includes(service.status) ? "verified" : service.status === "Blocked" ? "blocked" : ""}`, service.status);
       top.append(title, badge);
       const metadata = el("p", "awc-asset", `Repository assets: ${service.asset}`);
       const detail = el("p", "awc-detail", service.detail);
@@ -653,6 +667,8 @@ async function loadAWC({preserve = false} = {}) {
       } else {
         row.append(top, el("p", "awc-role", service.role), metadata, detail, action);
       }
+      if (service.resources?.length) row.append(resourceList("Live resources", service.resources));
+      if (service.assets?.length) row.append(resourceList("Repository examples, not live", service.assets));
       const link = configuredLink(service.endpoint_url, "Open configured endpoint host ↗");
       if (link) row.append(link);
       list.append(row);

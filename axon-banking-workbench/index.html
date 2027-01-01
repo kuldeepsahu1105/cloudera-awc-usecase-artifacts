@@ -105,7 +105,7 @@
           </ol>
           <p class="awc-explanation"><strong>Web app:</strong> browser → local Python server → authenticated read-only Trino queries. The server holds credentials; the browser does not receive them. CDV has independent filters. Optional Spark / Airflow summaries and CDV AI Visual are separate from this app.</p>
           <p class="awc-explanation"><strong>Access and governance:</strong> live Trino queries require an AWC identity. The local server normally exchanges a provisioned AWC access key for a token; a direct JWT is an alternative. Configure these on the server with your AWC administrator's guidance, not in the browser; this app does not request a browser access token. AWS IAM governs applicable S3/Glue identities, while Apache Ranger policies within Unified Data Fabric may govern access in the deployment. Neither an endpoint response nor this page verifies all permissions.</p>
-          <p class="awc-explanation"><strong>Blueprint extras:</strong> Data Explorer prepares and explores tables; Data Engineering (Spark) builds the call-center summary and Workflow Orchestrator (Airflow) schedules it. Data Visualization, AI Registry and AI Inference support a separate dashboard and AI Visual. These are not required to run this web app against compatible tables.</p>
+          <p class="awc-explanation"><strong>Blueprint extras:</strong> Data Explorer prepares and explores tables; Data Engineering (Spark) builds the call-center summary and Workflow Orchestrator (Airflow) schedules it. Data Visualization, AI Registry and AI Inference support a separate dashboard and AI Visual. The DataFlow export also publishes transaction and call-center records to two Kafka topics. These are not required to run this web app against compatible tables. The Banking blueprint has no Flink job; Streaming Analytics belongs to the separate Mule ring-detection use case.</p>
         </section>
         <section id="awc-figures" class="awc-section" aria-labelledby="awc-figures-title">
           <h3 id="awc-figures-title">Where the figures come from</h3>
@@ -134,7 +134,8 @@
         <div class="awc-connection-heading"><h3 id="awc-connections-title">Blueprint components and checks</h3><p>The generator, local app, AWS IAM, Glue and S3 are not AWC engines. Inclusion does not establish that a component is deployed or required by this app.</p></div>
         <p id="awc-notice" class="awc-notice" role="status"></p>
         <div class="awc-key"><strong>What these statuses mean</strong><dl class="awc-status-legend">
-          <div><dt>Verified</dt><dd>The authenticated customer-table read succeeded. Other tables and workloads still need checking.</dd></div>
+          <div><dt>Verified</dt><dd>The Trino read named on the card succeeded (customer table, glue catalog listing or data file). Workloads still need checking.</dd></div>
+          <div><dt>Resources listed</dt><dd>A configured API returned the named flows, topics, jobs or DAGs. Run outcomes and health were not checked.</dd></div>
           <div><dt>Reachable</dt><dd>The configured endpoint returned HTTP 2xx. Verify the actual service and workload separately.</dd></div>
           <div><dt>Not configured</dt><dd>A check URL or Trino setting is missing; the service may still exist or work.</dd></div>
           <div><dt>Blocked</dt><dd>The attempted check failed. Review its detail and suggested next step; this does not identify a single cause.</dd></div>
