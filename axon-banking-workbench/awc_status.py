@@ -162,11 +162,14 @@ def _check_url(service):
         return _result(service, "Reachable", f"{auth_label} only; token acceptance, service identity and workload are not verified.", checked_at)
     except HTTPError as exc:
         try:
-            location = urlsplit((exc.headers or {}).get("Location", "")).path.lower()
-            if exc.code in (301, 302, 303, 307, 308) and re.search(r"sso|login|signin|oauth|saml", location):
+            target = urlsplit((exc.headers or {}).get("Location", ""))
+            redirect = exc.code in (301, 302, 303, 307, 308)
+            if redirect and re.search(r"sso|login|signin|oauth|saml", target.path.lower()):
                 return _result(service, "Sign-in required", f"Check URL redirected to single sign-on (HTTP {exc.code}); "
                                "the service was not checked.", checked_at)
-            return _result(service, "Blocked", f"Check URL returned HTTP {exc.code}; authentication or another endpoint may be required.", checked_at)
+            # Path only: host, query and ";" parameters can carry session data.
+            where = f" to path {target.path.split(';')[0][:60] or '/'}" if redirect else ""
+            return _result(service, "Blocked", f"Check URL returned HTTP {exc.code}{where}; authentication or another endpoint may be required.", checked_at)
         finally:
             exc.close()
     except (URLError, TimeoutError, OSError, ValueError, RuntimeError):

@@ -286,12 +286,14 @@ class AWCStatusTests(unittest.TestCase):
         self.assertEqual(result["status"], "Blocked")
         self.assertIn("HTTP 403", result["detail"])
         for location, expected in (("https://knox.test/gateway/knox-cdpsso/api/v1/websso?originalUrl=x", "Sign-in required"),
-                                   ("https://example.test/moved", "Blocked")):
+                                   ("https://example.test/moved;jsessionid=secret?originalUrl=x", "Blocked")):
             opener.open.side_effect = HTTPError("https://example.test/health", 302, "Found", {"Location": location}, None)
             with patch.dict(os.environ, {service[4]: "https://example.test/health"}, clear=True), patch.object(awc_status, "build_opener", return_value=opener):
                 result = awc_status._check_url(service)
             self.assertEqual(result["status"], expected)
             self.assertNotIn("originalUrl", str(result))
+            self.assertNotIn("secret", str(result))
+        self.assertIn("to path /moved;", result["detail"])
 
 
 class ConfigurationTests(unittest.TestCase):
