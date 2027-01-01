@@ -501,12 +501,12 @@ async function renderDetail(row) {
   }
 }
 
-const TABS = ["service", "customers", "transactions", "campaigns", "operations", "awc"];
-const currentTab = () => state.view === "awc" ? "awc" : state.workflow;
+const TABS = ["home", "service", "customers", "transactions", "campaigns", "operations", "awc"];
+const currentTab = () => state.view === "workflow" ? state.workflow : state.view;
 
 function tabFromURL() {
   const tab = new URLSearchParams(location.search).get("tab");
-  return TABS.includes(tab) ? tab : "service";
+  return TABS.includes(tab) ? tab : "home";
 }
 
 // Only the tab and an explicit source choice go in the URL; filters and record IDs never do.
@@ -531,10 +531,15 @@ function switchWorkflow(workflow, search = "") {
     if (isStale(state.data.fetchedAt) && !$("refresh").disabled) load({activate: true});
     return;
   }
-  const returning = state.view === "awc" && workflow === state.workflow && !search;
+  if (workflow === "home") {
+    showHome();
+    return;
+  }
+  const returning = state.view !== "workflow" && workflow === state.workflow && !search;
   state.view = "workflow";
   ++state.awcVersion;
   $("workflow-view").hidden = false;
+  $("home-view").hidden = true;
   $("awc-view").hidden = true;
   $("notice").hidden = false;
   $("refresh").hidden = false;
@@ -586,6 +591,7 @@ function showAWC() {
   ++state.listVersion;
   ++state.detailVersion;
   $("workflow-view").hidden = true;
+  $("home-view").hidden = true;
   $("awc-view").hidden = false;
   $("notice").hidden = true;
   $("refresh").hidden = true;
@@ -595,6 +601,30 @@ function showAWC() {
   $("source").textContent = state.source === "sample" ? "●  Sample demo" : "●  Live checks";
   selectNav("awc");
   loadAWC();
+}
+
+function showHome() {
+  if (state.view === "home") return;
+  state.view = "home";
+  ++state.listVersion;
+  ++state.detailVersion;
+  ++state.awcVersion;
+  $("home-view").hidden = false;
+  $("workflow-view").hidden = true;
+  $("awc-view").hidden = true;
+  $("notice").hidden = true;
+  $("refresh").hidden = true;
+  $("page-title").textContent = "Banking Analytics";
+  $("page-description").textContent = "One place to explore Project Axon's branch, customer and banking records.";
+  showSelectedSource();
+  selectNav("home");
+}
+
+// Home queries nothing, so the badge names the chosen source without claiming a connection.
+function showSelectedSource() {
+  const sample = state.source === "sample";
+  $("source").className = sample ? "source sample" : "source";
+  $("source").textContent = sample ? "●  Sample demo" : "●  Live Trino selected";
 }
 
 function resourceList(title, items) {
@@ -779,11 +809,19 @@ for (const source of ["trino", "sample"]) {
       $("source").className = "source";
       $("source").textContent = source === "sample" ? "●  Sample demo" : "●  Live checks";
       loadAWC();
-    } else load();
+    } else if (state.view === "home") showSelectedSource();
+    else load();
   });
 }
 setupCreatorCredit(document.querySelector(".creator-credit"));
 document.querySelectorAll(".nav-item").forEach((button) => button.addEventListener("click", () => navigate(button.dataset.workflow)));
+document.querySelectorAll("[data-tab]").forEach((link) => link.addEventListener("click", (event) => {
+  if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  navigate(link.dataset.tab);
+  $("main-content").focus({preventScroll: true});
+  window.scrollTo(0, 0);
+}));
 window.addEventListener("popstate", () => {
   // In-page anchors also fire popstate; leave the current tab and its filters alone.
   if (tabFromURL() !== currentTab()) switchWorkflow(tabFromURL());
@@ -815,7 +853,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
   if (state.view === "awc") {
     if (state.awcFetchedAt !== null && isStale(state.awcFetchedAt) && !$("awc-refresh").disabled) loadAWC({preserve: true});
-  } else if (state.data && isStale(state.data.fetchedAt) && !$("refresh").disabled) {
+  } else if (state.view === "workflow" && state.data && isStale(state.data.fetchedAt) && !$("refresh").disabled) {
     load({activate: true});
   }
 });

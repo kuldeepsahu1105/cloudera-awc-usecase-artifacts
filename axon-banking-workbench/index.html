@@ -23,7 +23,8 @@
     <aside class="sidebar">
       <div class="sidebar-heading"><span class="sidebar-label">Banking workspace</span><button id="sidebar-toggle" class="sidebar-toggle" type="button" aria-expanded="true" aria-controls="workflow-nav" aria-label="Collapse navigation" title="Collapse navigation">‹</button></div>
       <nav id="workflow-nav" aria-label="Workflows">
-        <button class="nav-item active" data-workflow="service" aria-label="Branch service" aria-current="page"><span class="nav-icon">◫</span><span class="nav-label">Branch service<small class="nav-description">Feedback &amp; interactions</small></span></button>
+        <button class="nav-item active" data-workflow="home" aria-label="Home" aria-current="page"><span class="nav-icon">⌂</span><span class="nav-label">Home<small class="nav-description">Use case &amp; how it works</small></span></button>
+        <button class="nav-item" data-workflow="service" aria-label="Branch service"><span class="nav-icon">◫</span><span class="nav-label">Branch service<small class="nav-description">Feedback &amp; interactions</small></span></button>
         <button class="nav-item" data-workflow="customers" aria-label="Customers"><span class="nav-icon">◉</span><span class="nav-label">Customers<small class="nav-description">Accounts &amp; customer context</small></span></button>
         <button class="nav-item" data-workflow="transactions" aria-label="Transactions"><span class="nav-icon">⇄</span><span class="nav-label">Transactions<small class="nav-description">Recorded account activity</small></span></button>
         <button class="nav-item" data-workflow="campaigns" aria-label="Campaigns"><span class="nav-icon">◈</span><span class="nav-label">Campaigns<small class="nav-description">Campaign &amp; seasonal context</small></span></button>
@@ -44,7 +45,45 @@
         <details class="inline-help"><summary aria-label="About data sources">?</summary><div class="help-popover">Live Trino uses the configured connection. Sample demo uses illustrative data; there is no automatic fallback.</div></details>
       </div>
       <div id="notice" class="notice" role="status"><span class="notice-dot"></span><span>Loading Banking Analytics data…</span></div>
-      <div id="workflow-view">
+      <section id="home-view" class="home-view" hidden aria-label="About Banking Analytics">
+        <section class="awc-section" aria-labelledby="home-usecase-title">
+          <h2 id="home-usecase-title">The use case</h2>
+          <p>A bank's branch team hears from customers through feedback and the call center, while accounts, transactions, campaigns and daily branch records sit in separate tables. To help one customer or run one branch, they need those records side by side.</p>
+          <p class="awc-explanation">Project Axon is an example banking data blueprint on Cloudera AWC. Banking Analytics is the web app that lets a non-technical user explore that data. It does not predict, score or decide anything; it finds, counts and connects records.</p>
+        </section>
+        <section class="awc-section" aria-labelledby="home-tabs-title">
+          <h2 id="home-tabs-title">What you can do in each tab</h2>
+          <ul class="home-tabs">
+            <li><a href="/?tab=service" data-tab="service">Branch service</a><p><strong>What are customers telling us?</strong> Pick a piece of feedback to see the customer and their call-center interactions.</p></li>
+            <li><a href="/?tab=customers" data-tab="customers">Customers</a><p><strong>Who is this customer?</strong> See their accounts, transactions, feedback and calls together.</p></li>
+            <li><a href="/?tab=transactions" data-tab="transactions">Transactions</a><p><strong>What moved, and on which account?</strong> Review recorded transactions and jump to the account's customer.</p></li>
+            <li><a href="/?tab=campaigns" data-tab="campaigns">Campaigns</a><p><strong>Which campaigns ran, and how did they do?</strong> See season, channel, enrollments and performance records.</p></li>
+            <li><a href="/?tab=operations" data-tab="operations">Branch operations</a><p><strong>How busy was a branch?</strong> Review daily records with that branch's tasks and transactions.</p></li>
+            <li><a href="/?tab=awc" data-tab="awc">AWC services</a><p><strong>What runs behind this?</strong> Architecture, setup guides, service checks and optional actions.</p></li>
+          </ul>
+        </section>
+        <section class="awc-section" aria-labelledby="home-use-title">
+          <h2 id="home-use-title">How to use it</h2>
+          <ol class="home-steps">
+            <li><strong>Choose a data source</strong> above. <em>Sample demo</em> shows illustrative records and needs no connection. <em>Live Trino</em> reads your configured AWC environment.</li>
+            <li><strong>Open a tab</strong> and filter by search text, date, and branch or status where offered.</li>
+            <li><strong>Read the charts</strong>, which count all matching records, not only the visible page.</li>
+            <li><strong>Select a row</strong> to see its related records.</li>
+          </ol>
+        </section>
+        <section class="awc-section" aria-labelledby="home-how-title">
+          <h2 id="home-how-title">How it works</h2>
+          <ol class="awc-flow">
+            <li><strong>Generate</strong><span>Synthetic banking data</span></li>
+            <li><strong>Ingest</strong><span>DataFlow / NiFi</span></li>
+            <li><strong>Store + catalog</strong><span>S3 or COS; AWS Glue</span></li>
+            <li><strong>Query</strong><span>Lakehouse Engine / Trino</span></li>
+            <li><strong>Explore</strong><span>This web app</span></li>
+          </ol>
+          <p class="awc-explanation">Your browser talks to a small server, which queries Trino and keeps the credentials. The data tabs only read. Optional actions are off until an administrator enables them. See <a href="/?tab=awc" data-tab="awc">AWC services</a> for setup and the full architecture.</p>
+        </section>
+      </section>
+      <div id="workflow-view" hidden>
       <form id="filters" class="filters">
         <label>Search <input id="filter-search" type="search" maxlength="120" placeholder="Search records"></label>
         <label id="branch-filter">Branch ID <input id="filter-branch" type="number" min="0" max="999999999" placeholder="All branches"></label>

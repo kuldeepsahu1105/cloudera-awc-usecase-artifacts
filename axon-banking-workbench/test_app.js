@@ -281,7 +281,7 @@ test("restores only known tabs and keeps filters and record IDs out of the URL",
   assert.equal(context.tabFromURL(), "campaigns");
   for (const search of ["", "?tab=unknown", "?tab=__proto__"]) {
     context.location.search = search;
-    assert.equal(context.tabFromURL(), "service");
+    assert.equal(context.tabFromURL(), "home");
   }
   context.saveLocation({push: true});
   assert.equal(urls.at(-1), "/?tab=customers");
