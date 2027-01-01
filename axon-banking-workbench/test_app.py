@@ -293,6 +293,7 @@ class AWCStatusTests(unittest.TestCase):
             self.assertEqual(result["status"], expected)
             self.assertNotIn("originalUrl", str(result))
             self.assertNotIn("secret", str(result))
+        self.assertIn("to path /moved;", result["detail"])
         opener.open.reset_mock()
         home = MagicMock()
         home.__enter__.return_value.status = 200
@@ -303,7 +304,6 @@ class AWCStatusTests(unittest.TestCase):
         self.assertEqual(result["status"], "Reachable")
         followed = opener.open.call_args.args[0]
         self.assertEqual((followed.full_url, followed.get_header("Authorization")), ("https://example.test/hue", "Bearer private-token"))
-        self.assertIn("to path /moved;", result["detail"])
 
 
 class ConfigurationTests(unittest.TestCase):
