@@ -53,6 +53,9 @@ to Live never shows sample cases or counts. There is no automatic failover.
 Export the filtered table as CSV, or download a case and its evidence as JSON.
 Exports preserve mode provenance and never modify source records.
 
+The app opens on **Home**, a plain-language page for presenters: the use case,
+the data flow, how to demo it and a link to every tab.
+
 Detection overview includes source-level channel bars, **Donut/Pie** share,
 event-time counts, **Line/Area/Column** volume, and **Heatmap/Stacked/Table**
 channel activity. Distinct accounts, directed payment links and mean payment

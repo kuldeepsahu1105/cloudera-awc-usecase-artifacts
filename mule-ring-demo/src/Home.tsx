@@ -1,0 +1,106 @@
+import { ArrowRight } from "lucide-react";
+
+export type HomeDestination = "overview" | "payments" | "cases" | "connections";
+
+const flow = [
+  ["Payments arrive", "Made-up bank payments are sent into Kafka (Streams Messaging)."],
+  ["Patterns are flagged", "Flink (Streaming Analytics) watches each minute of payments."],
+  ["Evidence is stored", "Payments and alerts are written to Iceberg tables, listed in Harmony Catalog and read with Trino."],
+  ["Accounts are linked", "A graph shows who paid whom. PuppyGraph is planned; today a clearly labelled local stand-in draws it."],
+  ["A case is drafted", "In Live mode an AI model writes a first draft from that evidence and states which route wrote it. Sample demo fills in a labelled template instead."],
+  ["A person decides", "An investigator reads the draft and records the decision."],
+];
+
+const destinations: { id: HomeDestination; name: string; answers: string }[] = [
+  {
+    id: "overview",
+    name: "Detection overview",
+    answers: "Which accounts look suspicious, and who are they linked to?",
+  },
+  {
+    id: "payments",
+    name: "Payment events",
+    answers: "Which individual payments are behind the numbers?",
+  },
+  {
+    id: "cases",
+    name: "Investigator cases",
+    answers: "What does the drafted case say, and has a person approved it?",
+  },
+  {
+    id: "connections",
+    name: "AWC services",
+    answers: "Which Cloudera services are really connected, and what is still needed?",
+  },
+];
+
+export function Home({ onOpen }: { onOpen: (tab: HomeDestination) => void }) {
+  return (
+    <div className="home">
+      <section className="panel">
+        <h2>What this is about</h2>
+        <p>
+          Criminals move stolen money through “mule” accounts: ordinary-looking
+          accounts that collect it and pass it on, sometimes in a circle. One
+          payment looks normal. The pattern across many payments does not.
+        </p>
+        <p>
+          This app spots that pattern, shows the linked accounts and prepares a
+          case file, so an investigator starts from evidence instead of a pile
+          of transactions. All payments are synthetic.
+        </p>
+        <p>
+          A screening signal is raised when, within one minute, an account pays
+          or is paid by at least 3 different accounts for a total of 10,000 or
+          more. A signal is a reason to look, not proof of wrongdoing.
+        </p>
+      </section>
+      <section className="panel">
+        <h2>How the data flows</h2>
+        <ol>
+          {flow.map(([step, detail]) => (
+            <li key={step}>
+              <strong>{step}.</strong> {detail}
+            </li>
+          ))}
+        </ol>
+      </section>
+      <section className="panel">
+        <h2>How to show it</h2>
+        <ol>
+          <li>
+            Pick a data mode at the top. <strong>Live AWC</strong> uses the real
+            services; <strong>Sample demo</strong> uses local examples and needs
+            no connection.
+          </li>
+          <li>
+            In Detection overview, press <strong>Generate batch</strong>, then{" "}
+            <strong>Publish to AWC</strong> (or <strong>Add to sample</strong>{" "}
+            in Sample demo).
+          </li>
+          <li>Choose a flagged account and look at its links.</li>
+          <li>
+            Press <strong>Draft selected case</strong>.
+          </li>
+          <li>Open Investigator cases, read the draft and record a decision.</li>
+        </ol>
+      </section>
+      <section className="panel">
+        <h2>Where to go</h2>
+        <ul className="home-links">
+          {destinations.map(({ id, name, answers }) => (
+            <li key={id}>
+              <button onClick={() => onOpen(id)}>
+                <span>
+                  <strong>{name}</strong>
+                  <small>{answers}</small>
+                </span>
+                <ArrowRight size={16} aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}

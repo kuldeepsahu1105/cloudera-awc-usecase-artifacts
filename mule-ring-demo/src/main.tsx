@@ -16,6 +16,7 @@ import {
   Database,
   FileCheck2,
   GitFork,
+  House,
   LayoutDashboard,
   LockKeyhole,
   Network,
@@ -48,6 +49,7 @@ import {
   StatusLegend,
 } from "./AwcCatalog";
 import { Graph } from "./Graph";
+import { Home } from "./Home";
 import { AccountInsights } from "./AccountInsights";
 import { Runbook } from "./Runbook";
 import { downloadText } from "./download";
@@ -65,8 +67,9 @@ const empty: State = {
   published: [],
   reviewer: "",
 };
-type Tab = "overview" | "payments" | "cases" | "connections";
+type Tab = "home" | "overview" | "payments" | "cases" | "connections";
 const pageTitles: Record<Tab, string> = {
+  home: "Home",
   overview: "Detection overview",
   payments: "Payment events",
   cases: "Investigator case files",
@@ -80,7 +83,7 @@ function storedTab(): Tab {
   } catch {
     // Blocked storage falls through to the default.
   }
-  return "overview";
+  return "home";
 }
 const serviceIcons = [
   Radio,
@@ -99,7 +102,7 @@ function App() {
     try {
       sessionStorage.setItem(tabKey, tab);
     } catch {
-      // Storage can be blocked; the app then opens on the overview.
+      // Storage can be blocked; the app then opens on Home.
     }
   }, [tab]);
   const [mode, setMode] = useState<"live" | "sample" | null>(null);
@@ -446,10 +449,10 @@ function App() {
         <a
           href="#"
           className="brand"
-          aria-label="Project Axon detection overview"
+          aria-label="Project Axon home"
           onClick={(event) => {
             event.preventDefault();
-            setTab("overview");
+            setTab("home");
           }}
         >
           <span className="brand-mark">
@@ -489,6 +492,12 @@ function App() {
         <nav aria-label="Main navigation">
           {(
             [
+              {
+                id: "home",
+                icon: House,
+                text: "Home",
+                help: "What this app is for, how data flows and how to demo it.",
+              },
               {
                 id: "overview",
                 icon: LayoutDashboard,
@@ -613,7 +622,9 @@ function App() {
             <div>
               <h1>{pageTitles[tab]}</h1>
               <p>
-                {tab === "overview"
+                {tab === "home"
+                  ? "Start here: what the app does and where to find each answer."
+                  : tab === "overview"
                   ? "Review screening signals, trace account links and prepare an investigation brief."
                   : tab === "payments"
                     ? "Explore event records without changing the underlying payment data."
@@ -702,6 +713,8 @@ function App() {
               View setup <ArrowRight size={15} />
             </button>
           </div>
+
+          {tab === "home" && <Home onOpen={setTab} />}
 
           <section
             aria-label="Payment workspace"
