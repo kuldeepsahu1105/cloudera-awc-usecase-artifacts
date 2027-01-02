@@ -84,6 +84,14 @@ export async function renderSql(name, env = process.env) {
   return template.replace(/\$\{([A-Z_]+)\}/g, (_, key) => {
     if (key === "KAFKA_SECURITY_PROPERTIES") return kafkaSecurity();
     if (key === "FLINK_JVM_SETTINGS") return jvmSettings();
+    if (key === "FLINK_ICEBERG_TOKEN_EXCHANGE") {
+      const method = env.FLINK_ICEBERG_AUTH_METHOD || "access-key";
+      if (!["access-key", "token-exchange"].includes(method))
+        throw new Error(
+          "FLINK_ICEBERG_AUTH_METHOD must be access-key or token-exchange.",
+        );
+      return method === "token-exchange" ? "true" : "false";
+    }
     if (key === "FLINK_CREDENTIAL")
       return sqlString(
         `${required(clientKey("ID"))}:${required(clientKey("SECRET"))}`,

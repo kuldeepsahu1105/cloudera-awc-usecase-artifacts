@@ -745,6 +745,32 @@ both keys in the environment of the command. Nothing is prompted for:
 `AWC_CLIENT_ID`, `AWC_CLIENT_SECRET`, `FLINK_CLIENT_ID` and
 `FLINK_CLIENT_SECRET`, plus the settings from `.env`.
 
+**Iceberg token renewal for both Lakehouse jobs.** The default
+`FLINK_ICEBERG_AUTH_METHOD=access-key` configures the Flink key and token URL
+for renewal with `client_credentials`. This renders
+`'token-exchange-enabled' = 'false'` in both Iceberg catalogs. Set
+`FLINK_ICEBERG_AUTH_METHOD=token-exchange` only when the token server supports
+the OAuth token-exchange grant as well as the initial client-credentials grant.
+The tested AWC token endpoint rejects token exchange, so leave the default for
+that endpoint; unsupported values fail rendering.
+
+This setting affects the two Iceberg sinks, not the detection job, which uses
+Kafka OAuth or the configured SASL listener. The app's own AWC access-key/JWT
+setting and Kafka listener mechanism remain independent.
+
+For an existing deployment, update the SQL for **both** Lakehouse jobs. In the
+CSA UI, stop each sink, add the rendered `token-exchange-enabled` property to
+its `CREATE CATALOG`, save and run it. Do not copy credentials into tickets or
+logs. Alternatively, after reviewing the state/offset implications below, run
+`npm run flink:jobs -- deploy payments alerts`: this command **deletes and
+recreates** stopped jobs; it does not restore their Flink checkpoint or
+savepoint. Running jobs are left unchanged and must be stopped before their SQL
+can be updated. A UI rerun of the old SQL does not apply the new setting.
+
+Verify both sinks continue running, complete checkpoints, and write new records
+after more than one token lifetime (at least 60 minutes for the observed AWC
+endpoint). Until that long-running check passes, token renewal is not verified.
+
 **4. Deploy**
 
 ```bash
@@ -820,9 +846,10 @@ The command uses the SSB project `ffffffff` (`ssb_default`), which must be your
 active project in the SQL console. All three jobs have run on coedemoga with
 completed checkpoints.
 
-The sources resume from their committed consumer-group offsets, so
-`npm run flink:jobs -- deploy` after a stop does not replay old payments (a new
-group starts from the earliest record). Jobs do not restart by themselves: run
+The sources start from their committed consumer-group offsets. Recreating a job
+does not restore Flink checkpoint state: uncommitted records may be replayed or
+in-flight window state may be lost, and a new group starts from the earliest
+retained record. Jobs do not restart by themselves: run
 `npm run flink:jobs -- status` before a demo. A one-minute window closes only
 when a later payment arrives, so publish a second batch a minute or two after the
 first to see its signals.

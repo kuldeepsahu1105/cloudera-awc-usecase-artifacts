@@ -1199,6 +1199,25 @@ test("AWC SQL renderer requires inputs, renders all artifacts and keeps secret-b
     await readFile(path.join(directory, "generated/governance.sql"), "utf8"),
     /team''s/,
   );
+  for (const name of ["flink-lakehouse.sql", "flink-alerts-lakehouse.sql"]) {
+    const sql = await readFile(path.join(directory, "generated", name), "utf8");
+    assert.match(sql, /'token-exchange-enabled' = 'false'/);
+  }
+  await run(process.execPath, [script], {
+    cwd: directory,
+    env: { ...env, FLINK_ICEBERG_AUTH_METHOD: "token-exchange" },
+  });
+  for (const name of ["flink-lakehouse.sql", "flink-alerts-lakehouse.sql"]) {
+    const sql = await readFile(path.join(directory, "generated", name), "utf8");
+    assert.match(sql, /'token-exchange-enabled' = 'true'/);
+  }
+  await assert.rejects(
+    run(process.execPath, [script], {
+      cwd: directory,
+      env: { ...env, FLINK_ICEBERG_AUTH_METHOD: "unsupported" },
+    }),
+    /FLINK_ICEBERG_AUTH_METHOD must be/,
+  );
   const oauthEnv = {
     ...env,
     KAFKA_SASL_MECHANISM: "oauthbearer",
