@@ -1,5 +1,5 @@
 // Deploy and operate the three Flink SQL jobs in Cloudera Streaming Analytics.
-// Usage: node --env-file=.env scripts/flink-jobs.js check|deploy|update-auth|status|stop|delete [job ...]
+// Usage: node --env-file=.env scripts/flink-jobs.js check|deploy|start|update-auth|status|stop|delete [job ...]
 // "check" tests both keys, SQL rendering and API access without submitting.
 import { readFile } from "node:fs/promises";
 import { configFromEnv } from "../server/config.js";
@@ -10,10 +10,9 @@ import { loadPrivateEnv } from "../server/private-env.js";
 import { renderSql } from "./sql-render.js";
 
 const [command, ...only] = process.argv.slice(2);
-if (!["check", "deploy", "update-auth", "status", "stop", "delete"].includes(command))
-  throw new Error(
-    "Usage: flink-jobs.js check|deploy|update-auth|status|stop|delete [job ...]",
-  );
+const commands = ["check", "deploy", "start", "update-auth", "status", "stop", "delete"];
+if (!commands.includes(command))
+  throw new Error(`Usage: flink-jobs.js ${commands.join("|")} [job ...]`);
 if (only.some((key) => !flinkJobs.some((job) => job.key === key)))
   throw new Error(`Jobs: ${flinkJobs.map((job) => job.key).join(", ")}`);
 const selected = only.length
@@ -140,9 +139,45 @@ function catalogAuthSql(sql) {
     : `\n  'token-exchange-enabled' = '${enabled}',${options}`;
   return sql.slice(0, start) + updated + sql.slice(end);
 }
+const isStopped = (state) => ["STOPPED", "FAILED"].includes(state);
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// CSA can lose track of a job, so ask Flink itself; null means Flink is unreachable.
+async function liveFlinkJobs(job) {
+  try {
+    const { jobs } = await call(`/flink-dashboard/${job.job_id}/jobs/overview`);
+    return jobs.filter(
+      ({ state }) => !["CANCELED", "FAILED", "FINISHED"].includes(state),
+    );
+  } catch {
+    return null;
+  }
+}
+const isActive = async (job) => {
+  const live = await liveFlinkJobs(job);
+  return live ? live.length > 0 : !isStopped(job.state);
+};
 const stop = async (job) => {
-  if (job.state !== "STOPPED" && job.state !== "FAILED")
-    await call(`${jobsUrl}/${job.job_id}/stop`, "POST", { savepoint: false });
+  if (!isStopped(job.state))
+    await call(`${jobsUrl}/${job.job_id}/stop`, "POST", {
+      savepoint: false,
+    }).catch(() => {});
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const live = await liveFlinkJobs(job);
+    if (live?.length === 0) return;
+    if (!live && isStopped((await call(`${jobsUrl}/${job.job_id}`)).state))
+      return;
+    // CSA's stop had time to work and Flink still runs the job: cancel it there.
+    if (attempt === 2)
+      for (const { jid } of live ?? [])
+        await call(
+          `/flink-dashboard/${job.job_id}/jobs/${jid}?mode=cancel`,
+          "PATCH",
+        );
+    await pause(5000);
+  }
+  throw new Error(
+    `Job ${job.job_id} is not confirmed stopped; check Flink before starting it again.`,
+  );
 };
 
 async function describe(job) {
@@ -150,9 +185,17 @@ async function describe(job) {
   let detail = `${job.state} (job ${job.job_id})`;
   if (job.state === "RUNNING" && job.flink_job_id) {
     const flink = `/flink-dashboard/${job.job_id}/jobs/${job.flink_job_id}`;
-    const { counts } = await call(`${flink}/checkpoints`);
-    detail += `, checkpoints completed ${counts.completed}, failed ${counts.failed}`;
+    try {
+      const { counts } = await call(`${flink}/checkpoints`);
+      detail += `, checkpoints completed ${counts.completed}, failed ${counts.failed}`;
+    } catch {
+      detail += ", Flink did not answer";
+    }
   }
+  // The CSA UI reads this separate status, which can disagree with the job list.
+  const shown = await call(`${jobsUrl}/${job.job_id}/state`).catch(() => null);
+  if (shown?.state && shown.state !== job.state)
+    detail += `; the CSA UI shows ${shown.state}`;
   return detail;
 }
 
@@ -173,25 +216,28 @@ for (const { key, name, template } of selected) {
     console.log(`${key}: ${command === "stop" ? "stopped" : "deleted"}`);
     continue;
   }
-  if (command === "update-auth") {
+  if (command === "start" || command === "update-auth") {
     if (!job) throw new Error(`${key}: job not found; no job was created.`);
-    const requireStopped = ({ state }) => {
-      if (!["STOPPED", "FAILED"].includes(state))
-        throw new Error(
-          `${key}: job is ${state}; nothing was changed. Run 'npm run flink:jobs -- stop ${key}', then 'npm run flink:jobs -- update-auth ${key}'.`,
-        );
-    };
-    requireStopped(job);
+    if (await isActive(job)) {
+      if (command === "start") {
+        console.log(`${key}: already running (job ${job.job_id}); left unchanged.`);
+        continue;
+      }
+      throw new Error(
+        `${key}: job is RUNNING; nothing was changed. Run 'npm run flink:jobs -- stop ${key}', then 'npm run flink:jobs -- update-auth ${key}'.`,
+      );
+    }
     job = await call(`${jobsUrl}/${job.job_id}`);
-    requireStopped(job);
     if (typeof job.sql !== "string")
       throw new Error(`${key}: saved SQL is unavailable; no changes made.`);
-    const sql = catalogAuthSql(job.sql);
+    const sql = command === "start" ? job.sql : catalogAuthSql(job.sql);
     const body = { sql, job_config: jobConfig(job), mv_endpoints: job.mv_endpoints };
-    await call(`${jobsUrl}/${job.job_id}`, "PUT", body);
-    const saved = await call(`${jobsUrl}/${job.job_id}`);
-    if (saved.sql !== sql)
-      throw new Error(`${key}: saved SQL did not match; the job was not started.`);
+    if (command === "update-auth") {
+      await call(`${jobsUrl}/${job.job_id}`, "PUT", body);
+      const saved = await call(`${jobsUrl}/${job.job_id}`);
+      if (saved.sql !== sql)
+        throw new Error(`${key}: saved SQL did not match; the job was not started.`);
+    }
     const result = await call(`/internal/job/${job.job_id}/execute`, "POST", body);
     if ((result.responses ?? []).some((response) => response.type === "error"))
       throw new Error(`${key}: execution failed; inspect CSA logs securely.`);
@@ -208,7 +254,7 @@ for (const { key, name, template } of selected) {
     continue;
   }
   if (job)
-    throw new Error(`${key}: existing job ${job.job_id} is ${job.state}; deploy will not delete it. Use update-auth for catalog authentication or update it in CSA.`);
+    throw new Error(`${key}: existing job ${job.job_id} is ${job.state}; deploy will not delete it. Use start or update-auth, or update it in CSA.`);
   const sql = (await renderSql(template, env)).replace(/^--.*\n/gm, "");
   const body = {
     sql,

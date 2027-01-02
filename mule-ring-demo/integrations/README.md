@@ -15,7 +15,9 @@ filled in. Secrets are never stored in these files.
 | `npm run flink:key -- list` / `revoke` | Lists keys (names only) or revokes the stored Flink key. |
 | `npm run flink:jobs -- deploy` | Creates and starts missing Flink jobs; leaves running jobs alone and refuses to replace other existing jobs. Add `detection`, `payments` or `alerts` to limit it. |
 | `npm run flink:jobs -- update-auth` | Updates the catalog renewal setting on stopped payments and alerts jobs in place and executes them, preserving job IDs and configuration. It does not automatically restore state. |
-| `npm run flink:jobs -- status` / `stop` / `delete` | Reports job state and checkpoints, stops jobs without a savepoint, or deletes them with their stored SQL. |
+| `npm run flink:jobs -- start` | Runs the saved SQL of stopped jobs under the same job ID; leaves running jobs alone. |
+| `npm run flink:jobs -- status` | Reports job state and checkpoints, and says when the [CSA UI shows a different state](../docs/AWC_SETUP.md#csa-shows-failed). |
+| `npm run flink:jobs -- stop` / `delete` | Stops jobs without a savepoint, cancelling in Flink if CSA's stop has no effect, or stops and deletes them with their stored SQL. |
 | `npm run test:draft` | Sends a test case to the configured AI Inference endpoint and checks the draft. |
 
 ## Streams Messaging (Kafka)

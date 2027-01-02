@@ -120,7 +120,9 @@ npm run flink:jobs -- deploy && npm run flink:jobs -- status
 ```
 
 The npm banner is not success: check for `RUNNING`, rising checkpoints and
-actual input and output.
+actual input and output. If the CSA UI shows `FAILED` for a job that `status`
+reports as `RUNNING`, see
+[CSA shows a job as Failed while it is running](docs/AWC_SETUP.md#csa-shows-failed).
 
 See the runbook for administrator actions and both manual and environment-driven
 setup. Sample mode remains a separate working walkthrough, not proof of AWC flow.

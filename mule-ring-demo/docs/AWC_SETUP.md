@@ -787,6 +787,47 @@ Verify both sinks continue running, complete checkpoints, and write new records
 after more than one token lifetime (at least 60 minutes for the observed AWC
 endpoint). Until that long-running check passes, token renewal is not verified.
 
+**Stop and start existing jobs**
+
+```bash
+npm run flink:jobs -- status             # state, checkpoints, any CSA UI mismatch
+npm run flink:jobs -- stop payments      # waits until Flink confirms it stopped
+npm run flink:jobs -- start payments     # runs the saved SQL under the same job ID
+```
+
+Leave out the job name to act on all three. `start` leaves running jobs alone,
+never creates or deletes a job, and does not change the saved SQL. `stop` first
+asks CSA to stop the job. If Flink is still running it after about 10 seconds,
+`stop` cancels it through the job's Flink dashboard, and it reports `stopped`
+only after confirming. Neither takes a savepoint: stopping detection loses open
+pattern windows.
+
+<a id="csa-shows-failed"></a>
+**CSA shows a job as Failed while it is running**
+
+Observed on coedemoga on 2 January 2027, for detection and payments:
+
+| Where | What it said |
+|---|---|
+| CSA UI, and `GET /api/v2/projects/{project}/jobs/{id}/state` | `FAILED` |
+| CSA job list, `GET /api/v2/projects/{project}/jobs` | `RUNNING` |
+| The job's Flink dashboard | `RUNNING`, checkpoints completing, no exceptions |
+
+Reloading the page does not help, because CSA's server returns `FAILED`. Run
+`npm run flink:jobs -- status`: it adds `the CSA UI shows FAILED` when the two
+disagree. Checkpoints that rise between runs show the job is still processing.
+
+- **Do not press run (▶)** on such a job. CSA may start a second copy.
+- CSA's own stop had no effect on the running Flink job. Use `flink:jobs -- stop`.
+- Restarting payments with the script produced a healthy new Flink job, but the
+  UI still showed `FAILED`. A script restart does not fix the label.
+- The cause is not confirmed. The only job shown correctly was the one CSA
+  recorded as last run by a signed-in user (`admin`); jobs run with the access
+  key have no user. To try this, run `flink:jobs -- stop <job>`, then press ▶ in
+  the CSA UI. This has **not been tested** as a fix.
+- If the checkpoints are rising, you can leave the job running and ignore the
+  label for the demo. Report the mismatch to the CSA platform owner.
+
 **4. Deploy**
 
 ```bash
@@ -800,7 +841,7 @@ also finish while a job is not `RUNNING`, so always read the status output.
 `check` and `deploy` stop if there is no Flink key, so the app key is never put
 in job SQL.
 
-`check`, `deploy`, `update-auth` and `status` never prompt, so the same commands work
+`check`, `deploy`, `start`, `stop`, `update-auth` and `status` never prompt, so the same commands work
 interactively and in CI. For CI, run
 `npm ci && npm run flink:jobs -- deploy && npm run flink:jobs -- status` with
 the settings above, and fail the pipeline unless all three jobs report
@@ -1277,6 +1318,7 @@ The **AWC services** tab shows the same guidance beside every service.
 | Kafka error 29 despite valid OAuth | Ask the Ranger/Kafka administrator for scoped Create/Describe and producer/consumer/group permissions; authentication alone does not grant authorization |
 | No alert despite published events | Inspect job failure, late events, minute boundary split, watermark progress and idle partitions. A one-minute window closes only when later events arrive, so publish a second batch |
 | A Flink job is `STOPPED` with `ClusterAuthorizationException` | Its Kafka producer is idempotent, which needs a cluster grant. Update the existing detection SQL in CSA to match `flink-detection.sql`, then execute it after reviewing state recovery |
+| CSA UI shows a job as Failed, but it keeps processing | See [CSA shows a job as Failed while it is running](#csa-shows-failed). Do not press run on it |
 | Table evidence missing | Check Iceberg connector compatibility, checkpoints, Harmony grants, storage health and Trino catalog |
 | Harmony 403 or missing properties | Fix Ranger grants; apply governance properties; `glue` is not a Harmony catalog |
 | PuppyGraph query blocked | Check graph labels, IDs, WSS/TinkerPop version, credentials and underlying data-source access |

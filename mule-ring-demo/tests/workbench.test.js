@@ -142,10 +142,20 @@ test("flink:jobs update-auth updates a stopped job in place and preserves its SQ
       autoscaler_config: null, mv_config: null, mv_endpoints: []
     };
     globalThis.setTimeout = (fn) => { queueMicrotask(fn); return 1; };
+    let flinkRunning = Boolean(process.env.TEST_LOST);
     globalThis.fetch = async (url, options = {}) => {
       const method = options.method || "GET";
       const route = new URL(url).pathname;
       const body = options.body ? JSON.parse(options.body) : null;
+      const json = (value) => new Response(JSON.stringify(value));
+      if (process.env.TEST_LOST && route.endsWith("/jobs/overview"))
+        return json({ jobs: [{ jid: "abc", state: flinkRunning ? "RUNNING" : "CANCELED" }] });
+      if (method === "PATCH") {
+        console.log("CANCEL", route);
+        flinkRunning = process.env.TEST_LOST === "stuck";
+        return json({});
+      }
+      if (route.endsWith("/stop")) return json({});
       if (method === "PUT") {
         if (process.env.TEST_PUT_FAIL)
           return new Response("keep-private", { status: 500 });
@@ -168,7 +178,7 @@ test("flink:jobs update-auth updates a stopped job in place and preserves its SQ
       return new Response(JSON.stringify(result), { headers: { "Content-Type": "application/json" } });
     };
   `;
-  const run = ({ running = false, existing = false, putFail = false, method, command = "update-auth" } = {}) =>
+  const run = ({ running = false, existing = false, putFail = false, lost, method, command = "update-auth" } = {}) =>
     promisify(execFile)(
       process.execPath,
       [
@@ -191,6 +201,7 @@ test("flink:jobs update-auth updates a stopped job in place and preserves its SQ
           ...(existing ? { TEST_EXISTING: "true" } : {}),
           ...(putFail ? { TEST_PUT_FAIL: "true" } : {}),
           ...(method ? { FLINK_ICEBERG_AUTH_METHOD: method } : {}),
+          ...(lost ? { TEST_LOST: lost } : {}),
         },
       },
     );
@@ -221,6 +232,16 @@ test("flink:jobs update-auth updates a stopped job in place and preserves its SQ
     assert.doesNotMatch(error.stdout, /PUT|EXECUTE/);
     return true;
   });
+  const started = await run({ command: "start" });
+  assert.match(started.stdout, /EXECUTE \/internal\/job\/7\/execute/);
+  assert.doesNotMatch(started.stdout, /PUT/);
+  // CSA's stop is ignored here, so only a Flink cancel ends the job.
+  const stopped = await run({ command: "stop", lost: "true" });
+  assert.match(stopped.stdout, /CANCEL \/flink-dashboard\/7\/jobs\/abc[\s\S]*payments: stopped/);
+  await assert.rejects(run({ command: "stop", lost: "stuck" }), /not confirmed stopped/);
+  const untouched = await run({ command: "start", lost: "true" });
+  assert.match(untouched.stdout, /already running/);
+  assert.doesNotMatch(untouched.stdout, /EXECUTE/);
 });
 
 test("dns:private only creates missing Kafka records, and only when confirmed", async (t) => {
