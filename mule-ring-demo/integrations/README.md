@@ -13,8 +13,9 @@ filled in. Secrets are never stored in these files.
 | `npm run render:awc` | Renders the SQL templates with your settings into the ignored `generated/` folder. The output contains credentials. |
 | `npm run flink:key -- store` | Saves a dedicated Flink access key (created in the AWC console) from a hidden prompt. |
 | `npm run flink:key -- list` / `revoke` | Lists keys (names only) or revokes the stored Flink key. |
-| `npm run flink:jobs -- deploy` | Creates and starts the three Flink jobs in Streaming Analytics. Add `detection`, `payments` or `alerts` to limit it. |
-| `npm run flink:jobs -- status` / `stop` / `delete` | Reports job state and checkpoints, stops the jobs, or deletes them with their stored SQL. |
+| `npm run flink:jobs -- deploy` | Creates and starts missing Flink jobs; leaves running jobs alone and refuses to replace other existing jobs. Add `detection`, `payments` or `alerts` to limit it. |
+| `npm run flink:jobs -- update-auth` | Updates the catalog renewal setting on stopped payments and alerts jobs in place and executes them, preserving job IDs and configuration. It does not automatically restore state. |
+| `npm run flink:jobs -- status` / `stop` / `delete` | Reports job state and checkpoints, stops jobs without a savepoint, or deletes them with their stored SQL. |
 | `npm run test:draft` | Sends a test case to the configured AI Inference endpoint and checks the draft. |
 
 ## Streams Messaging (Kafka)

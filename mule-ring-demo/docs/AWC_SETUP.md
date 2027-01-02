@@ -758,14 +758,23 @@ This setting affects the two Iceberg sinks, not the detection job, which uses
 Kafka OAuth or the configured SASL listener. The app's own AWC access-key/JWT
 setting and Kafka listener mechanism remain independent.
 
-For an existing deployment, update the SQL for **both** Lakehouse jobs. In the
-CSA UI, stop each sink, add the rendered `token-exchange-enabled` property to
-its `CREATE CATALOG`, save and run it. Do not copy credentials into tickets or
-logs. Alternatively, after reviewing the state/offset implications below, run
-`npm run flink:jobs -- deploy payments alerts`: this command **deletes and
-recreates** stopped jobs; it does not restore their Flink checkpoint or
-savepoint. Running jobs are left unchanged and must be stopped before their SQL
-can be updated. A UI rerun of the old SQL does not apply the new setting.
+For an existing deployment, update **both** Lakehouse jobs without deleting
+them. Stop a job in CSA only after deciding how to preserve or recover its
+state, then run `npm run flink:jobs -- update-auth payments` or
+`npm run flink:jobs -- update-auth alerts`. With no job arguments, `update-auth`
+processes both sinks. It changes only the catalog renewal property in saved SQL,
+preserves the job ID and settings, saves and executes the job. It refuses to
+change a running job; if processing both, an error on the second does not undo
+an update to the first. Verify each result with `status`. The detection job has
+no Iceberg catalog and is not included.
+
+Alternatively, in the CSA UI, stop each sink, add the rendered
+`token-exchange-enabled` property to its `CREATE CATALOG`, save and run it.
+Do not copy credentials into tickets or logs. Neither keeping the job ID nor
+`update-auth` automatically restores Flink checkpoint/savepoint state: use
+CSA's supported savepoint procedure where configured and verify restoration.
+Without restored state, in-flight work may be lost and uncommitted Kafka records
+may replay. A UI rerun of the old SQL does not apply the new setting.
 
 Verify both sinks continue running, complete checkpoints, and write new records
 after more than one token lifetime (at least 60 minutes for the observed AWC
@@ -784,7 +793,7 @@ also finish while a job is not `RUNNING`, so always read the status output.
 `check` and `deploy` stop if there is no Flink key, so the app key is never put
 in job SQL.
 
-`check`, `deploy` and `status` never prompt, so the same commands work
+`check`, `deploy`, `update-auth` and `status` never prompt, so the same commands work
 interactively and in CI. For CI, run
 `npm ci && npm run flink:jobs -- deploy && npm run flink:jobs -- status` with
 the settings above, and fail the pipeline unless all three jobs report
@@ -799,7 +808,7 @@ cause from the job's events.
 | Situation | What to do |
 |---|---|
 | The key was stored successfully | Don't enter it again or rerun `npm ci` |
-| You fixed a setting, permission or engine problem | Rerun only `npm run flink:jobs -- deploy && npm run flink:jobs -- status`. Running jobs are left alone; others are recreated |
+| You fixed a setting, permission or engine problem | Use `status` and update or execute the existing job in CSA. For the catalog renewal setting, use `update-auth` as above. `deploy` leaves running jobs alone and refuses to replace other existing jobs |
 | `store` says the file already exists | The key is already stored; continue with deploy |
 | `Set AWC_TOKEN_URL, AWC_CLIENT_ID and AWC_CLIENT_SECRET` | Set the token URL in `.env` and provide the app key (step 3) |
 | `No Flink runtime key` | Run `npm run flink:key -- store` |
@@ -1260,7 +1269,7 @@ The **AWC services** tab shows the same guidance beside every service.
 | Kafka blocked | Check broker listener routing, CA, mechanism and topic/group ACLs; the app retries automatically (restart only after changing `.env`) |
 | Kafka error 29 despite valid OAuth | Ask the Ranger/Kafka administrator for scoped Create/Describe and producer/consumer/group permissions; authentication alone does not grant authorization |
 | No alert despite published events | Inspect job failure, late events, minute boundary split, watermark progress and idle partitions. A one-minute window closes only when later events arrive, so publish a second batch |
-| A Flink job is `STOPPED` with `ClusterAuthorizationException` | Its Kafka producer is idempotent, which needs a cluster grant. The detection SQL disables it; redeploy with `npm run flink:jobs -- deploy detection` |
+| A Flink job is `STOPPED` with `ClusterAuthorizationException` | Its Kafka producer is idempotent, which needs a cluster grant. Update the existing detection SQL in CSA to match `flink-detection.sql`, then execute it after reviewing state recovery |
 | Table evidence missing | Check Iceberg connector compatibility, checkpoints, Harmony grants, storage health and Trino catalog |
 | Harmony 403 or missing properties | Fix Ranger grants; apply governance properties; `glue` is not a Harmony catalog |
 | PuppyGraph query blocked | Check graph labels, IDs, WSS/TinkerPop version, credentials and underlying data-source access |

@@ -128,6 +128,101 @@ test("flink:jobs check signs in from an ordinary terminal without submitting", a
   }
 });
 
+test("flink:jobs update-auth updates a stopped job in place and preserves its SQL and settings", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "flink-update-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const stub = `
+    let job = {
+      job_id: 7, name: "axon_mule_payments_lakehouse",
+      state: process.env.TEST_RUNNING ? "RUNNING" : "STOPPED",
+      sql: "CREATE CATALOG axon WITH (\\n  'credential' = 'keep-private',\\n  'oauth2-server-uri' = 'https://token.example.test',\\n  'custom-option' = 'preserve'" +
+        (process.env.TEST_EXISTING ? ",\\n  'token-exchange-enabled' = 'false'" : "") + "\\n);",
+      runtime_config: { execution_mode: "APPLICATION", parallelism: 3 },
+      checkpoint_config: { marker: "keep" }, kubernetes_config: null,
+      autoscaler_config: null, mv_config: null, mv_endpoints: []
+    };
+    globalThis.setTimeout = (fn) => { queueMicrotask(fn); return 1; };
+    globalThis.fetch = async (url, options = {}) => {
+      const method = options.method || "GET";
+      const route = new URL(url).pathname;
+      const body = options.body ? JSON.parse(options.body) : null;
+      if (method === "PUT") {
+        if (process.env.TEST_PUT_FAIL)
+          return new Response("keep-private", { status: 500 });
+        console.log("PUT", JSON.stringify({
+          sqlPreserved: body.sql.includes("'custom-option' = 'preserve'") &&
+            body.sql.includes("'credential' = 'keep-private'"),
+          defaultRenewal: body.sql.includes("'token-exchange-enabled' = 'false'"),
+          exchangeRenewal: body.sql.includes("'token-exchange-enabled' = 'true'"),
+          propertyCount: (body.sql.match(/token-exchange-enabled/g) || []).length,
+          parallelism: body.job_config.runtime_config.parallelism,
+          checkpoint: body.job_config.checkpoint_config.marker
+        }));
+        job.sql = body.sql;
+      } else if (method === "POST") {
+        console.log("EXECUTE", route);
+        job.state = "RUNNING";
+      }
+      const result = route.endsWith("/jobs") ? { jobs: [job] } :
+        route.endsWith("/execute") ? { responses: [] } : job;
+      return new Response(JSON.stringify(result), { headers: { "Content-Type": "application/json" } });
+    };
+  `;
+  const run = ({ running = false, existing = false, putFail = false, method, command = "update-auth" } = {}) =>
+    promisify(execFile)(
+      process.execPath,
+      [
+        "--import",
+        `data:text/javascript,${encodeURIComponent(stub)}`,
+        fileURLToPath(new URL("../scripts/flink-jobs.js", import.meta.url)),
+        command,
+        "payments",
+      ],
+      {
+        cwd: directory,
+        env: {
+          PATH: process.env.PATH,
+          AWC_AUTH_MODE: "jwt",
+          AWC_JWT: "test-token",
+          STREAMING_API_URL: "https://awc.example.test",
+          FLINK_CLIENT_ID: "test-key",
+          FLINK_CLIENT_SECRET: "test-secret",
+          ...(running ? { TEST_RUNNING: "true" } : {}),
+          ...(existing ? { TEST_EXISTING: "true" } : {}),
+          ...(putFail ? { TEST_PUT_FAIL: "true" } : {}),
+          ...(method ? { FLINK_ICEBERG_AUTH_METHOD: method } : {}),
+        },
+      },
+    );
+  const { stdout } = await run();
+  assert.match(stdout, /"sqlPreserved":true,"defaultRenewal":true,"exchangeRenewal":false,"propertyCount":1,"parallelism":3,"checkpoint":"keep"/);
+  assert.match(stdout, /EXECUTE \/internal\/job\/7\/execute/);
+  assert.match(stdout, /existing job ID retained/);
+  const alternative = await run({ existing: true, method: "token-exchange" });
+  assert.match(alternative.stdout, /"defaultRenewal":false,"exchangeRenewal":true,"propertyCount":1/);
+  await assert.rejects(run({ running: true }), (error) => {
+    assert.match(error.stderr, /job is RUNNING; stop it/);
+    assert.doesNotMatch(error.stdout, /PUT|EXECUTE/);
+    return true;
+  });
+  await assert.rejects(run({ method: "invalid" }), (error) => {
+    assert.match(error.stderr, /must be access-key or token-exchange/);
+    assert.doesNotMatch(error.stdout, /PUT|EXECUTE/);
+    return true;
+  });
+  await assert.rejects(run({ putFail: true }), (error) => {
+    assert.match(error.stderr, /HTTP 500/);
+    assert.doesNotMatch(error.stderr, /keep-private/);
+    assert.doesNotMatch(error.stdout, /EXECUTE/);
+    return true;
+  });
+  await assert.rejects(run({ command: "deploy" }), (error) => {
+    assert.match(error.stderr, /deploy will not delete it/);
+    assert.doesNotMatch(error.stdout, /PUT|EXECUTE/);
+    return true;
+  });
+});
+
 test("dns:private only creates missing Kafka records, and only when confirmed", async (t) => {
   const directory = await mkdtemp(path.join(tmpdir(), "private-dns-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
