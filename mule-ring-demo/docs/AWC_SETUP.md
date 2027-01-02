@@ -759,9 +759,14 @@ Kafka OAuth or the configured SASL listener. The app's own AWC access-key/JWT
 setting and Kafka listener mechanism remain independent.
 
 For an existing deployment, update **both** Lakehouse jobs without deleting
-them. Stop a job in CSA only after deciding how to preserve or recover its
-state, then run `npm run flink:jobs -- update-auth payments` or
-`npm run flink:jobs -- update-auth alerts`. With no job arguments, `update-auth`
+them. Stop each sink, then update it:
+
+```bash
+npm run flink:jobs -- stop payments alerts
+npm run flink:jobs -- update-auth payments alerts
+```
+
+With no job arguments, `update-auth`
 processes both sinks. It changes only the catalog renewal property in saved SQL,
 preserves the job ID and settings, saves and executes the job. It refuses to
 change a running job; if processing both, an error on the second does not undo
@@ -770,11 +775,13 @@ no Iceberg catalog and is not included.
 
 Alternatively, in the CSA UI, stop each sink, add the rendered
 `token-exchange-enabled` property to its `CREATE CATALOG`, save and run it.
-Do not copy credentials into tickets or logs. Neither keeping the job ID nor
-`update-auth` automatically restores Flink checkpoint/savepoint state: use
-CSA's supported savepoint procedure where configured and verify restoration.
-Without restored state, in-flight work may be lost and uncommitted Kafka records
-may replay. A UI rerun of the old SQL does not apply the new setting.
+Do not copy credentials into tickets or logs. A UI rerun of the old SQL does not
+apply the new setting.
+
+Neither method restores Flink checkpoint or savepoint state. The two sinks only
+copy records and resume from committed Kafka offsets, so records since the last
+checkpoint may replay. The detection job holds window state: stopping it can
+lose open windows.
 
 Verify both sinks continue running, complete checkpoints, and write new records
 after more than one token lifetime (at least 60 minutes for the observed AWC

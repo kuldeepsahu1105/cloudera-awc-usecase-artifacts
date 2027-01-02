@@ -175,11 +175,15 @@ for (const { key, name, template } of selected) {
   }
   if (command === "update-auth") {
     if (!job) throw new Error(`${key}: job not found; no job was created.`);
-    if (!["STOPPED", "FAILED"].includes(job.state))
-      throw new Error(`${key}: job is ${job.state}; stop it before updating its SQL.`);
+    const requireStopped = ({ state }) => {
+      if (!["STOPPED", "FAILED"].includes(state))
+        throw new Error(
+          `${key}: job is ${state}; nothing was changed. Run 'npm run flink:jobs -- stop ${key}', then 'npm run flink:jobs -- update-auth ${key}'.`,
+        );
+    };
+    requireStopped(job);
     job = await call(`${jobsUrl}/${job.job_id}`);
-    if (!["STOPPED", "FAILED"].includes(job.state))
-      throw new Error(`${key}: job is ${job.state}; stop it before updating its SQL.`);
+    requireStopped(job);
     if (typeof job.sql !== "string")
       throw new Error(`${key}: saved SQL is unavailable; no changes made.`);
     const sql = catalogAuthSql(job.sql);

@@ -201,7 +201,7 @@ test("flink:jobs update-auth updates a stopped job in place and preserves its SQ
   const alternative = await run({ existing: true, method: "token-exchange" });
   assert.match(alternative.stdout, /"defaultRenewal":false,"exchangeRenewal":true,"propertyCount":1/);
   await assert.rejects(run({ running: true }), (error) => {
-    assert.match(error.stderr, /job is RUNNING; stop it/);
+    assert.match(error.stderr, /job is RUNNING; nothing was changed\. Run 'npm run flink:jobs -- stop payments'/);
     assert.doesNotMatch(error.stdout, /PUT|EXECUTE/);
     return true;
   });
